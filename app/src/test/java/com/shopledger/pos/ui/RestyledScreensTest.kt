@@ -170,6 +170,7 @@ class RestyledScreensTest {
         compose.waitForIdle()
         val window = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.attributes
         assertEquals(android.view.WindowManager.LayoutParams.MATCH_PARENT, window.height)
+        assertEquals(0.6f, window.dimAmount)
         @Suppress("DEPRECATION")
         assertEquals(
             android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,

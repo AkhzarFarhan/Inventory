@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.theme
 
+import android.graphics.Color
 import android.view.WindowManager
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,13 @@ private fun Modifier.aboveKeyboard(onTapOutside: () -> Unit): Modifier = compose
             @Suppress("DEPRECATION")
             setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             setLayout(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.MATCH_PARENT)
+            // Android 11 and older do not darken the screen behind this kind of window by themselves, and paint its bars.
+            addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+            setDimAmount(0.6f)
+            @Suppress("DEPRECATION")
+            statusBarColor = Color.TRANSPARENT
+            @Suppress("DEPRECATION")
+            navigationBarColor = Color.TRANSPARENT
         }
         onDispose { }
     }

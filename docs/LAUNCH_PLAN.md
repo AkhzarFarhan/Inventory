@@ -89,14 +89,18 @@ The new key cannot update old installs. On each phone that has the app today:
 | 3. Launch | 50 | One week without a serious problem |
 | 4. Full | 100 and more | |
 
+Already tried with the release build on virtual phones (Android 10, 11 and 16): setup, a sale, the receipt with the keyboard
+open, installing an update over the previous build with the data kept, last night's backup, and restoring a backup file after
+a complete uninstall.
+
 Check these on real phones in stage 1, because they cannot be tested without the hardware:
 
 - Printing in Hindi and English on a 58 mm and an 80 mm Bluetooth printer.
 - Scanning a barcode, and photographing a distributor's bill.
 - Voice search in Hindi.
-- Backup to Google Drive, then restore on a second phone.
-- A cheap phone with 2 or 3 GB memory, and one with Android 15 or later.
-- Installing an update over the previous version.
+- Sending a receipt and a backup to WhatsApp and Google Drive, then restoring that backup on a second phone.
+- Speed on a cheap phone with 2 or 3 GB memory.
+- The in-app update: download, the "install unknown apps" question and the install itself.
 
 First visit to a shop, about 10 minutes: install, setup with the shop type and PIN, sell one practice item together, remove
 the practice items, add the 10 best-selling items, enter the UPI ID and test it with ₹1, save the first copy to Google Drive.
