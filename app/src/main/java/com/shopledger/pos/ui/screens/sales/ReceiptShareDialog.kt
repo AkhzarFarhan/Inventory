@@ -82,6 +82,8 @@ fun ReceiptShareDialog(
             receipt.sellerWhatsAppPhone.ifBlank { SyncManager.getSellerWhatsAppNumber(context) }
         )
     }
+    val askShopName = remember(receipt) { sellerNameInput.isBlank() }
+    val askShopWhatsApp = remember(receipt) { sellerWhatsAppInput.isBlank() }
     val activeUpiId = remember(receipt) {
         receipt.upiId.ifBlank { SyncManager.getUpiId(context) }
     }
@@ -118,14 +120,18 @@ fun ReceiptShareDialog(
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxWidth()
         ) {
+            // Messages on top and the buttons below never scroll away: "printer is off" must be seen, and at a busy counter
+            // the next step may not hide under the form.
+            Column(Modifier.fillMaxWidth()) {
+            FloatingAppMessageHost()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(ShopLedgerTokens.spacingL),
                 verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingM)
             ) {
-                FloatingAppMessageHost()
                 if (canShowQr) {
                     val qrTitle = stringResource(
                         R.string.receipt_counter_qr_title,
@@ -427,55 +433,66 @@ fun ReceiptShareDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
-                    value = sellerNameInput,
-                    onValueChange = {
-                        sellerNameInput = it
-                        SyncManager.saveSellerName(context, it)
-                    },
-                    label = { Text(stringResource(R.string.receipt_field_seller_name)) },
-                    placeholder = { Text(stringResource(R.string.receipt_field_seller_name_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                OutlinedTextField(
-                    value = sellerWhatsAppInput,
-                    onValueChange = {
-                        sellerWhatsAppInput = it
-                        SyncManager.saveSellerWhatsAppNumber(context, it)
-                    },
-                    label = { Text(stringResource(R.string.receipt_field_seller_whatsapp)) },
-                    placeholder = { Text(stringResource(R.string.receipt_field_seller_whatsapp_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                fun buildUpdatedReceipt(): SaleReceiptData {
-                    SyncManager.saveSellerName(context, sellerNameInput)
-                    SyncManager.saveSellerWhatsAppNumber(context, sellerWhatsAppInput)
-                    return receipt.copy(
-                        buyerName = buyerNameInput.trim(),
-                        buyerPhone = buyerPhoneInput.trim(),
-                        sellerName = sellerNameInput.trim(),
-                        sellerWhatsAppPhone = sellerWhatsAppInput.trim(),
-                        upiId = activeUpiId,
-                        gstin = activeGstin
+                // Set once in setup or More; asked here only while still empty.
+                if (askShopName) {
+                    OutlinedTextField(
+                        value = sellerNameInput,
+                        onValueChange = {
+                            sellerNameInput = it
+                            SyncManager.saveSellerName(context, it)
+                        },
+                        label = { Text(stringResource(R.string.receipt_field_seller_name)) },
+                        placeholder = { Text(stringResource(R.string.receipt_field_seller_name_hint)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
+                if (askShopWhatsApp) {
+                    OutlinedTextField(
+                        value = sellerWhatsAppInput,
+                        onValueChange = {
+                            sellerWhatsAppInput = it
+                            SyncManager.saveSellerWhatsAppNumber(context, it)
+                        },
+                        label = { Text(stringResource(R.string.receipt_field_seller_whatsapp)) },
+                        placeholder = { Text(stringResource(R.string.receipt_field_seller_whatsapp_hint)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            fun buildUpdatedReceipt(): SaleReceiptData {
+                SyncManager.saveSellerName(context, sellerNameInput)
+                SyncManager.saveSellerWhatsAppNumber(context, sellerWhatsAppInput)
+                return receipt.copy(
+                    buyerName = buyerNameInput.trim(),
+                    buyerPhone = buyerPhoneInput.trim(),
+                    sellerName = sellerNameInput.trim(),
+                    sellerWhatsAppPhone = sellerWhatsAppInput.trim(),
+                    upiId = activeUpiId,
+                    gstin = activeGstin
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ShopLedgerTokens.spacingL, vertical = ShopLedgerTokens.spacingM),
+                verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS),
+            ) {
                 PrimaryActionButton(
                     text = if (buyerPhoneInput.isNotBlank()) {
                         stringResource(
-                            if (docIsEstimate) R.string.receipt_send_estimate_to else R.string.receipt_send_receipt_to,
+                            if (receipt.isEstimate) R.string.receipt_send_estimate_to else R.string.receipt_send_receipt_to,
                             buyerPhoneInput.trim()
                         )
                     } else {
-                        stringResource(if (docIsEstimate) R.string.receipt_share_estimate else R.string.receipt_share_receipt)
+                        stringResource(if (receipt.isEstimate) R.string.receipt_share_estimate else R.string.receipt_share_receipt)
                     },
                     icon = Icons.Default.Share,
                     onClick = {
@@ -491,14 +508,14 @@ fun ReceiptShareDialog(
                         }
                     },
                 )
-
-                PrintReceiptControls(buildReceipt = { buildUpdatedReceipt() })
-
-                SecondaryActionButton(
-                    text = stringResource(R.string.action_done),
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                PrintReceiptControls(buildReceipt = { buildUpdatedReceipt() }) {
+                    SecondaryActionButton(
+                        text = stringResource(R.string.action_done),
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             }
         }
     }

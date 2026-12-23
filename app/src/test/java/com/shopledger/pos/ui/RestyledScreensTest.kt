@@ -167,8 +167,8 @@ class RestyledScreensTest {
     @Test fun receiptDialogShowsShareAndPrintButtons() {
         var closed = 0
         compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(false), onDismiss = { closed++ }) } }
-        compose.onNodeWithText("Share receipt picture on WhatsApp").assertExists()
-        compose.onNodeWithText("Print receipt (Bluetooth)").assertExists()
+        compose.onNodeWithText("Send receipt on WhatsApp").assertExists()
+        compose.onNodeWithText("Print").assertExists()
         compose.onNodeWithText("Hinge", substring = true).assertExists()
         click("Done")
         assertEquals(1, closed)
@@ -176,7 +176,7 @@ class RestyledScreensTest {
 
     @Test fun estimateDialogUsesEstimateWording() {
         compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(true), onDismiss = {}) } }
-        compose.onNodeWithText("Share estimate picture on WhatsApp").assertExists()
+        compose.onNodeWithText("Send estimate on WhatsApp").assertExists()
         compose.onNodeWithText("Estimate total").assertExists()
     }
 

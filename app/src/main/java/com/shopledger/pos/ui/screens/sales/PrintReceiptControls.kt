@@ -5,6 +5,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -42,10 +44,10 @@ import kotlinx.coroutines.launch
 
 /**
  * The print button. First use: asks for the Bluetooth permission, then which paired device is the printer. After that
- * one tap prints; "Change printer" is there when the shop gets a new one.
+ * one tap prints; "Change printer" is there when the shop gets a new one. [beside] shares the row with the print button.
  */
 @Composable
-internal fun PrintReceiptControls(buildReceipt: () -> SaleReceiptData) {
+internal fun PrintReceiptControls(buildReceipt: () -> SaleReceiptData, beside: @Composable RowScope.() -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var printing by remember { mutableStateOf(false) }
@@ -92,13 +94,16 @@ internal fun PrintReceiptControls(buildReceipt: () -> SaleReceiptData) {
     }
 
     Column(Modifier.fillMaxWidth()) {
-        SecondaryActionButton(
-            text = stringResource(if (printing) R.string.receipt_printing else R.string.receipt_print),
-            icon = Icons.Filled.Print,
-            enabled = !printing,
-            onClick = { begin(false) },
-            modifier = Modifier.fillMaxWidth(),
-        )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
+            SecondaryActionButton(
+                text = stringResource(if (printing) R.string.receipt_printing else R.string.receipt_print),
+                icon = Icons.Filled.Print,
+                enabled = !printing,
+                onClick = { begin(false) },
+                modifier = Modifier.weight(1f),
+            )
+            beside()
+        }
         remembered?.let { printer ->
             TextButton(
                 onClick = { begin(true) },

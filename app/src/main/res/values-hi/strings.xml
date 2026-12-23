@@ -539,11 +539,11 @@
     <string name="receipt_field_seller_name_hint">दुकान या मालिक का नाम</string>
     <string name="receipt_field_seller_whatsapp">आपका WhatsApp नंबर (ताकि ग्राहक जवाब दे सके)</string>
     <string name="receipt_field_seller_whatsapp_hint">अपने आप सेव होता है</string>
-    <string name="receipt_send_receipt_to">%1$s को रसीद की फ़ोटो भेजें</string>
-    <string name="receipt_send_estimate_to">%1$s को अनुमान की फ़ोटो भेजें</string>
-    <string name="receipt_share_receipt">रसीद की फ़ोटो WhatsApp पर भेजें</string>
-    <string name="receipt_share_estimate">अनुमान की फ़ोटो WhatsApp पर भेजें</string>
-    <string name="receipt_print">रसीद प्रिंट करें (ब्लूटूथ)</string>
+    <string name="receipt_send_receipt_to">%1$s को रसीद भेजें</string>
+    <string name="receipt_send_estimate_to">%1$s को अनुमान भेजें</string>
+    <string name="receipt_share_receipt">रसीद WhatsApp पर भेजें</string>
+    <string name="receipt_share_estimate">अनुमान WhatsApp पर भेजें</string>
+    <string name="receipt_print">प्रिंट करें</string>
     <string name="receipt_printing">प्रिंट हो रही है…</string>
 
     <!-- Bills screen -->
@@ -723,10 +723,10 @@
     <string name="settings_checking_title">बैकअप जाँच रहे हैं…</string>
     <string name="settings_checking_body">कृपया रुकें। आपका अभी का डेटा बदला नहीं गया है।</string>
     <string name="settings_restore_all_title">इस फ़ोन का सारा डेटा बदलें?</string>
-    <string name="settings_restore_all_body">इस फ़ोन का सारा डेटा बैकअप फ़ाइल से बदल जाएगा। आज का डेटा चाहिए तो पहले बैकअप एक्सपोर्ट कर लें।</string>
+    <string name="settings_restore_all_body">इस फ़ोन का सारा डेटा बैकअप फ़ाइल से बदल जाएगा। आज का डेटा चाहिए तो पहले एक कॉपी सेव कर लें।</string>
     <string name="settings_choose_backup_file">बैकअप फ़ाइल चुनें</string>
     <string name="settings_restore_night_title">कल रात का बैकअप वापस लाएँ?</string>
-    <string name="settings_restore_night_body">इस फ़ोन का सारा डेटा %1$s के ऑटोमैटिक बैकअप से बदल जाएगा। उसके बाद जो भी लिखा है वह मिट जाएगा। आज का डेटा चाहिए तो पहले बैकअप एक्सपोर्ट कर लें।</string>
+    <string name="settings_restore_night_body">इस फ़ोन का सारा डेटा %1$s के ऑटोमैटिक बैकअप से बदल जाएगा। उसके बाद जो भी लिखा है वह मिट जाएगा। आज का डेटा चाहिए तो पहले एक कॉपी सेव कर लें।</string>
     <string name="settings_restore_action">वापस लाएँ</string>
     <string name="settings_upi_hint">name@upi</string>
     <string name="settings_trade_title">दुकान का प्रकार</string>
@@ -935,7 +935,7 @@
     <string name="help_upi_title">ग्राहक UPI से पैसे कैसे दें?</string>
     <string name="help_upi_steps">1. \"और\" में अपनी UPI आईडी एक बार डालें और ध्यान से जाँचें।\n2. UPI से बिक्री के बाद बिल पर सही रकम वाला QR कोड दिखता है।\n3. ग्राहक उसे स्कैन करके सीधे आपके खाते में पैसे देता है।\n4. पैसे आए या नहीं, यह अपने बैंक या UPI ऐप में देखें। यह ऐप आपका बैंक खाता नहीं देख सकता।</string>
     <string name="help_print_title">बिल कैसे छापें?</string>
-    <string name="help_print_steps">1. ब्लूटूथ प्रिंटर चालू करें।\n2. फ़ोन की सेटिंग में ब्लूटूथ खोलकर प्रिंटर जोड़ें। कोड अक्सर 0000 या 1234 होता है।\n3. बिल खोलें और \"रसीद प्रिंट करें\" दबाएँ।\n4. पहली बार अपना प्रिंटर और काग़ज़ की चौड़ाई चुनें। उसके बाद एक बार दबाना काफ़ी है।</string>
+    <string name="help_print_steps">1. ब्लूटूथ प्रिंटर चालू करें।\n2. फ़ोन की सेटिंग में ब्लूटूथ खोलकर प्रिंटर जोड़ें। कोड अक्सर 0000 या 1234 होता है।\n3. बिल खोलें और \"प्रिंट करें\" दबाएँ।\n4. पहली बार अपना प्रिंटर और काग़ज़ की चौड़ाई चुनें। उसके बाद एक बार दबाना काफ़ी है।</string>
     <string name="help_cost_title">अपना खरीद भाव कैसे छिपाएँ?</string>
     <string name="help_cost_steps">\"और\" में मालिक का PIN लगाएँ। फिर खरीद भाव और मुनाफ़ा तब तक छिपे रहते हैं जब तक आप सामान में ताले के निशान से न खोलें। फ़ोन किसी को देने से पहले निशान फिर दबाएँ। 5 मिनट ऐप से बाहर रहने पर यह खुद बंद हो जाता है।</string>
     <string name="help_backup_title">अपना डेटा सुरक्षित कैसे रखें?</string>

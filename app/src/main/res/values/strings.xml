@@ -539,11 +539,11 @@
     <string name="receipt_field_seller_name_hint">Shop or owner name</string>
     <string name="receipt_field_seller_whatsapp">Your WhatsApp number (so the buyer can reply)</string>
     <string name="receipt_field_seller_whatsapp_hint">Saved automatically</string>
-    <string name="receipt_send_receipt_to">Send receipt picture to %1$s</string>
-    <string name="receipt_send_estimate_to">Send estimate picture to %1$s</string>
-    <string name="receipt_share_receipt">Share receipt picture on WhatsApp</string>
-    <string name="receipt_share_estimate">Share estimate picture on WhatsApp</string>
-    <string name="receipt_print">Print receipt (Bluetooth)</string>
+    <string name="receipt_send_receipt_to">Send receipt to %1$s</string>
+    <string name="receipt_send_estimate_to">Send estimate to %1$s</string>
+    <string name="receipt_share_receipt">Send receipt on WhatsApp</string>
+    <string name="receipt_share_estimate">Send estimate on WhatsApp</string>
+    <string name="receipt_print">Print</string>
     <string name="receipt_printing">Printing…</string>
 
     <!-- Bills screen -->
@@ -723,10 +723,10 @@
     <string name="settings_checking_title">Checking backup…</string>
     <string name="settings_checking_body">Please wait. Your current data is not changed yet.</string>
     <string name="settings_restore_all_title">Replace all data on this phone?</string>
-    <string name="settings_restore_all_body">Everything on this phone will be replaced by the backup file. Export a backup first if you might need today\'s data.</string>
+    <string name="settings_restore_all_body">Everything on this phone will be replaced by the backup file. Save a copy first if you might need today\'s data.</string>
     <string name="settings_choose_backup_file">Choose backup file</string>
     <string name="settings_restore_night_title">Restore last night\'s backup?</string>
-    <string name="settings_restore_night_body">Everything on this phone will be replaced by the automatic backup from %1$s. Anything entered since then will be lost. Export a backup first if you might need today\'s data.</string>
+    <string name="settings_restore_night_body">Everything on this phone will be replaced by the automatic backup from %1$s. Anything entered since then will be lost. Save a copy first if you might need today\'s data.</string>
     <string name="settings_restore_action">Restore</string>
     <string name="settings_upi_hint">name@upi</string>
     <string name="settings_trade_title">Shop type</string>
@@ -935,7 +935,7 @@
     <string name="help_upi_title">How do customers pay by UPI?</string>
     <string name="help_upi_steps">1. In More, enter your UPI ID once and check it carefully.\n2. After a UPI sale, the bill shows a QR code with the exact amount.\n3. The customer scans it and pays into your account.\n4. Check your bank or UPI app that the money came. This app cannot see your bank account.</string>
     <string name="help_print_title">How do I print a bill?</string>
-    <string name="help_print_steps">1. Turn on the Bluetooth printer.\n2. In phone Settings, open Bluetooth and pair it. The code is often 0000 or 1234.\n3. Open a bill and tap Print receipt.\n4. The first time, choose your printer and paper width. After that one tap is enough.</string>
+    <string name="help_print_steps">1. Turn on the Bluetooth printer.\n2. In phone Settings, open Bluetooth and pair it. The code is often 0000 or 1234.\n3. Open a bill and tap Print.\n4. The first time, choose your printer and paper width. After that one tap is enough.</string>
     <string name="help_cost_title">How do I hide my buying price?</string>
     <string name="help_cost_steps">Set an owner PIN in More. Buying prices and profit then stay hidden until you unlock them with the lock icon on Items. Tap the icon again before you give the phone to someone. If you leave the app for 5 minutes, it locks by itself.</string>
     <string name="help_backup_title">How do I keep my data safe?</string>
