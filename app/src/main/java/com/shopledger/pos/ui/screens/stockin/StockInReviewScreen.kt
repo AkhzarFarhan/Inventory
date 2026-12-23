@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.stockin
 
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -789,7 +790,7 @@ private fun ItemPickerDialog(
             .filter { (g, _, summary) -> q.isEmpty() || g.item.displayName.lowercase().contains(q) || summary.lowercase().contains(q) }
             .take(60)
     }
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(stringResource(if (row == null) R.string.review_add_item else R.string.review_pick_title))

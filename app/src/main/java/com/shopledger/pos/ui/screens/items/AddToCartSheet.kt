@@ -1,5 +1,8 @@
 package com.shopledger.pos.ui.screens.items
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,7 +25,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -434,11 +436,11 @@ private fun QuantityDialog(
     val parsed = text.toBigDecimalOrNull()?.toDouble()
     val valid = parsed != null && parsed > 0.0
     val presets = remember(unit) { quantityPresetsForUnit(unit) }
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.add_sheet_qty_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
                 OutlinedTextField(
                     value = text,
                     onValueChange = { sanitiseQuantityInput(it)?.let { ok -> text = ok } },
@@ -496,7 +498,7 @@ private fun SaleRateDialog(
 ) {
     var paise by remember { mutableStateOf<Long?>(initialPaise.takeIf { it > 0L }) }
     val valid = (paise ?: 0L) > 0L
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.checkout_price_dialog_title, unit)) },
         text = {

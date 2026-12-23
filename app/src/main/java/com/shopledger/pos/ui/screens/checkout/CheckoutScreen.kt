@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.checkout
 
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import com.shopledger.pos.ui.components.ContactPickerIcon
 import com.shopledger.pos.core.voice.VoiceSearch
 import com.shopledger.pos.ui.text.variantLabel
@@ -36,7 +37,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -327,7 +327,7 @@ fun CheckoutScreen(
     }
 
     if (showRename) {
-        AlertDialog(
+        FormAlertDialog(
             onDismissRequest = { showRename = false },
             title = { Text(stringResource(R.string.cart_rename)) },
             text = {
@@ -710,7 +710,7 @@ private fun QuantityDialog(unit: String, initial: Double, onConfirm: (Double) ->
     var text by remember { mutableStateOf(IndianCurrencyFormatter.formatQuantity(initial)) }
     val parsed = text.toBigDecimalOrNull()?.toDouble()
     val valid = parsed != null && parsed > 0.0
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.checkout_qty_dialog_title, unit)) },
         text = {
@@ -1027,7 +1027,7 @@ private fun TargetTotalDialog(
 ) {
     var paise by remember { mutableStateOf<Long?>(initialTotalPaise) }
     val valid = paise != null && paise in 0L..subtotalPaise
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.checkout_round_dialog_title)) },
         text = {

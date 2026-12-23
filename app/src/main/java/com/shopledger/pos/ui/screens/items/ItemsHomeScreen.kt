@@ -1,5 +1,8 @@
 package com.shopledger.pos.ui.screens.items
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import com.shopledger.pos.core.voice.VoiceSearch
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -36,7 +39,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -419,11 +421,11 @@ fun ItemsHomeScreen(
 
     managingCart?.let { target ->
         var renameInput by remember(target.cartId) { mutableStateOf(target.label) }
-        AlertDialog(
+        FormAlertDialog(
             onDismissRequest = { managingCart = null },
             title = { Text(stringResource(R.string.cart_quick_actions_title, target.label)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
                     OutlinedTextField(
                         value = renameInput,
                         onValueChange = { renameInput = it.take(24) },

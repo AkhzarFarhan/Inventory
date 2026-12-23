@@ -1,12 +1,12 @@
 package com.shopledger.pos.ui.screens.khata
 
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -38,7 +38,7 @@ fun PayDistributorDialog(
     var note by rememberSaveable(party.id) { mutableStateOf("") }
     val entered = amountPaise ?: 0L
 
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.distributor_pay_title, party.name)) },
         text = {

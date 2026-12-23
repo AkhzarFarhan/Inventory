@@ -1,12 +1,14 @@
 package com.shopledger.pos.ui.screens.security
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -68,11 +70,11 @@ fun OwnerPinDialog(
         pin = ""
     }
 
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.pin_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
                 Text(stringResource(R.string.pin_message), style = MaterialTheme.typography.bodyLarge)
                 val left = triesLeft
                 OutlinedTextField(

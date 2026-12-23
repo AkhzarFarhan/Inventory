@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.sales
 
+import com.shopledger.pos.ui.theme.FormDialog
 import android.app.Activity
 import com.shopledger.pos.ui.text.variantLabel
 import androidx.compose.foundation.BorderStroke
@@ -114,7 +115,7 @@ fun ReceiptShareDialog(
     val bannerBgColor = if (receipt.isEstimate) scheme.tertiary else scheme.primary
     val bannerTextColor = if (receipt.isEstimate) scheme.onTertiary else scheme.onPrimary
 
-    Dialog(onDismissRequest = onDismiss) {
+    FormDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.background,

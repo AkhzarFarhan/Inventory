@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.khata
 
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import com.shopledger.pos.ui.components.ContactPickerIcon
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -431,7 +432,7 @@ fun PartiesKhataScreen(
         var partyPhone by remember { mutableStateOf("") }
         var openingBalInput by remember { mutableStateOf("") }
 
-        AlertDialog(
+        FormAlertDialog(
             onDismissRequest = { showAddPartyDialog = false },
             title = { Text(stringResource(R.string.khata_add_title)) },
             text = {
@@ -510,7 +511,7 @@ fun PartiesKhataScreen(
         var modeIndex by remember(target.id) { mutableIntStateOf(0) } // 0 = CASH, 1 = UPI
         var noteInput by remember(target.id) { mutableStateOf("") }
 
-        AlertDialog(
+        FormAlertDialog(
             onDismissRequest = { paymentTargetParty = null },
             title = { Text(stringResource(R.string.khata_pay_title)) },
             text = {

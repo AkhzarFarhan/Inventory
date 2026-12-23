@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.khata
 
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,7 +22,6 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Payments
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -328,7 +328,7 @@ private fun AddDistributorDialog(
     var gstin by rememberSaveable { mutableStateOf("") }
     var owePaise by rememberSaveable { mutableStateOf<Long?>(null) }
 
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.distributor_add)) },
         text = {

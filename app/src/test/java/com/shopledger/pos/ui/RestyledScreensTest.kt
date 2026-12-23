@@ -164,6 +164,19 @@ class RestyledScreensTest {
         grandTotalPaise = 10_000L,
     )
 
+    /** Without both settings the keyboard covers Send, Print and Done (seen on Android 16); see FormDialog.kt. */
+    @Test fun receiptWindowMakesRoomForTheKeyboard() {
+        compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(false), onDismiss = {}) } }
+        compose.waitForIdle()
+        val window = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.attributes
+        assertEquals(android.view.WindowManager.LayoutParams.MATCH_PARENT, window.height)
+        @Suppress("DEPRECATION")
+        assertEquals(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            window.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST,
+        )
+    }
+
     @Test fun receiptDialogShowsShareAndPrintButtons() {
         var closed = 0
         compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(false), onDismiss = { closed++ }) } }
