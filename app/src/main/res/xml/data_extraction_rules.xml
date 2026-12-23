@@ -3,8 +3,26 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="file" path="backups/" />
+        <!-- The Google account token is encrypted with a key that stays on the old phone. -->
+        <exclude domain="sharedpref" path="shopledger_auth_encrypted.xml" />
+        <!-- Safety copies and unfinished restores belong to this phone only. -->
+        <exclude domain="database" path="shop_ledger.db.restore-staged" />
+        <exclude domain="database" path="shop_ledger.db.restore-staged.go" />
+        <exclude domain="database" path="shop_ledger.db.restore-pending" />
+        <exclude domain="database" path="shop_ledger.db.pre-restore" />
+        <exclude domain="database" path="shop_ledger.db.pre-restore-wal" />
+        <exclude domain="database" path="shop_ledger.db.pre-restore-shm" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="file" path="backups/" />
+        <!-- The Google account token is encrypted with a key that stays on the old phone. -->
+        <exclude domain="sharedpref" path="shopledger_auth_encrypted.xml" />
+        <!-- Safety copies and unfinished restores belong to this phone only. -->
+        <exclude domain="database" path="shop_ledger.db.restore-staged" />
+        <exclude domain="database" path="shop_ledger.db.restore-staged.go" />
+        <exclude domain="database" path="shop_ledger.db.restore-pending" />
+        <exclude domain="database" path="shop_ledger.db.pre-restore" />
+        <exclude domain="database" path="shop_ledger.db.pre-restore-wal" />
+        <exclude domain="database" path="shop_ledger.db.pre-restore-shm" />
     </device-transfer>
 </data-extraction-rules>

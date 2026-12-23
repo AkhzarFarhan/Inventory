@@ -3,9 +3,7 @@ package com.shopledger.pos.core.scanner
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.provider.OpenableColumns
 import com.google.android.gms.tasks.Tasks
-import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
@@ -17,32 +15,9 @@ import com.shopledger.pos.data.local.entity.ItemVariantEntity
 import com.shopledger.pos.data.model.CartLineItem
 import com.shopledger.pos.data.model.InventoryItemWithVariants
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import java.io.File
-import java.io.FileOutputStream
 import java.util.Locale
-import java.util.concurrent.TimeUnit
 import kotlin.math.abs
-
-sealed interface LlmModelState {
-    data object NotDownloaded : LlmModelState
-    data class Downloading(
-        val progress: Float,
-        val bytesDownloaded: Long,
-        val totalBytes: Long
-    ) : LlmModelState
-    data class Ready(
-        val modelName: String,
-        val sizeBytes: Long,
-        val filePath: String
-    ) : LlmModelState
-    data class Error(val message: String) : LlmModelState
-}
 
 data class ParsedOrderLine(
     val itemQuery: String,
@@ -53,34 +28,15 @@ data class ParsedOrderLine(
 data class OrderScanResult(
     val rawOcrText: String,
     val matchedCartLines: List<CartLineItem>,
-    val unmatchedLines: List<String>,
-    val usedOnDeviceLlm: Boolean
+    val unmatchedLines: List<String>
 )
 
 /**
- * Unbundled On-Device Receipt & Order List Scanner powered by:
- * 1. Google Play Services ML Kit Text Recognition (downloaded dynamically by GMS, zero APK bloat).
- * 2. Optional downloadable On-Device MediaPipe LLM model (stored strictly in app filesDir, never bundled).
- * 3. Deterministic + SmartItemMatcher bilingual POS parser for instant offline cart population.
+ * On-device receipt and order-list scanner:
+ * 1. Google Play Services ML Kit text recognition (downloaded by Play Services, not part of the APK).
+ * 2. A deterministic parser plus SmartItemMatcher, so a list fills the cart offline.
  */
 object OnDeviceOrderScannerManager {
-
-    const val MODEL_DIR_NAME = "llm_models"
-    const val DEFAULT_MODEL_FILENAME = "Qwen2.5-0.5B-Instruct-int4.task"
-    const val DEFAULT_RECOMMENDED_MODEL_URL =
-        "https://huggingface.co/litert-community/Qwen2.5-0.5B-Instruct/resolve/main/Qwen2.5-0.5B-Instruct_multi-prefill-seq_q8_ekv1280.task"
-
-    private val _modelState = MutableStateFlow<LlmModelState>(LlmModelState.NotDownloaded)
-    val modelState: StateFlow<LlmModelState> = _modelState.asStateFlow()
-
-    private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(120, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-    }
 
     internal val KNOWN_UNITS = setOf(
         "pc", "pcs", "piece", "pieces",
@@ -99,172 +55,6 @@ object OnDeviceOrderScannerManager {
         "visit again", "gstin", "cgst", "sgst", "igst", "balance due",
         "amount paid", "payment mode", "bill no", "invoice no", "cash", "upi"
     )
-
-    fun refreshModelState(context: Context): LlmModelState {
-        val file = getDownloadedModelFile(context)
-        val next = if (file != null && file.length() > 1024L * 1024L) {
-            LlmModelState.Ready(
-                modelName = file.name,
-                sizeBytes = file.length(),
-                filePath = file.absolutePath
-            )
-        } else {
-            LlmModelState.NotDownloaded
-        }
-        _modelState.value = next
-        return next
-    }
-
-    fun getDownloadedModelFile(context: Context): File? {
-        val dir = File(context.filesDir, MODEL_DIR_NAME)
-        if (!dir.exists()) return null
-        return dir.listFiles()
-            ?.firstOrNull {
-                it.isFile &&
-                    it.length() > 1024L * 1024L &&
-                    (it.name.endsWith(".task", ignoreCase = true) || it.name.endsWith(".bin", ignoreCase = true))
-            }
-    }
-
-    fun deleteDownloadedModel(context: Context) {
-        val dir = File(context.filesDir, MODEL_DIR_NAME)
-        if (dir.exists()) {
-            dir.listFiles()?.forEach { it.delete() }
-        }
-        _modelState.value = LlmModelState.NotDownloaded
-    }
-
-    suspend fun downloadModel(
-        context: Context,
-        modelUrl: String = DEFAULT_RECOMMENDED_MODEL_URL
-    ): Result<File> = withContext(Dispatchers.IO) {
-        val cleanUrl = modelUrl.trim()
-        if (cleanUrl.isBlank()) {
-            val err = LlmModelState.Error("Enter a valid model download URL (.task / .bin)")
-            _modelState.value = err
-            return@withContext Result.failure(IllegalArgumentException(err.message))
-        }
-
-        val dir = File(context.filesDir, MODEL_DIR_NAME).apply { mkdirs() }
-        val fileName = Uri.parse(cleanUrl).lastPathSegment
-            ?.takeIf { it.endsWith(".task", true) || it.endsWith(".bin", true) }
-            ?: DEFAULT_MODEL_FILENAME
-        val tempFile = File(dir, "$fileName.part")
-        val targetFile = File(dir, fileName)
-
-        try {
-            _modelState.value = LlmModelState.Downloading(0f, 0L, 0L)
-            val request = Request.Builder()
-                .url(cleanUrl)
-                .header("User-Agent", "ShopLedger-POS-Android")
-                .get()
-                .build()
-
-            httpClient.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    val msg = "Download failed: HTTP ${response.code}"
-                    _modelState.value = LlmModelState.Error(msg)
-                    return@withContext Result.failure(IllegalStateException(msg))
-                }
-                val body = response.body ?: throw IllegalStateException("Empty download response")
-                val totalBytes = body.contentLength()
-                var downloaded = 0L
-
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        var read: Int
-                        while (input.read(buffer).also { read = it } != -1) {
-                            output.write(buffer, 0, read)
-                            downloaded += read
-                            val progress = if (totalBytes > 0L) downloaded.toFloat() / totalBytes else 0f
-                            _modelState.value = LlmModelState.Downloading(progress, downloaded, totalBytes)
-                        }
-                        output.flush()
-                    }
-                }
-            }
-
-            if (tempFile.length() < 1024L * 1024L) {
-                tempFile.delete()
-                val msg = "Downloaded file is too small or invalid."
-                _modelState.value = LlmModelState.Error(msg)
-                return@withContext Result.failure(IllegalStateException(msg))
-            }
-
-            dir.listFiles()?.forEach { if (it != tempFile) it.delete() }
-            if (targetFile.exists()) targetFile.delete()
-            tempFile.renameTo(targetFile)
-
-            _modelState.value = LlmModelState.Ready(
-                modelName = targetFile.name,
-                sizeBytes = targetFile.length(),
-                filePath = targetFile.absolutePath
-            )
-            Result.success(targetFile)
-        } catch (e: Exception) {
-            tempFile.delete()
-            val msg = e.localizedMessage ?: "Model download failed"
-            _modelState.value = LlmModelState.Error(msg)
-            Result.failure(e)
-        }
-    }
-
-    suspend fun importLocalModelUri(context: Context, uri: Uri): Result<File> = withContext(Dispatchers.IO) {
-        try {
-            val dir = File(context.filesDir, MODEL_DIR_NAME).apply { mkdirs() }
-            val resolvedName = resolveFileName(context, uri)
-                ?.takeIf { it.endsWith(".task", true) || it.endsWith(".bin", true) }
-                ?: DEFAULT_MODEL_FILENAME
-            val targetFile = File(dir, resolvedName)
-            val tempFile = File(dir, "$resolvedName.part")
-
-            _modelState.value = LlmModelState.Downloading(0f, 0L, 0L)
-            context.contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(tempFile).use { output ->
-                    val buffer = ByteArray(16 * 1024)
-                    var copied = 0L
-                    var read: Int
-                    while (input.read(buffer).also { read = it } != -1) {
-                        output.write(buffer, 0, read)
-                        copied += read
-                        _modelState.value = LlmModelState.Downloading(0f, copied, 0L)
-                    }
-                    output.flush()
-                }
-            } ?: throw IllegalStateException("Could not open selected model file")
-
-            if (tempFile.length() < 1024L * 1024L) {
-                tempFile.delete()
-                throw IllegalStateException("Selected file is not a valid MediaPipe LLM model (.task / .bin)")
-            }
-
-            dir.listFiles()?.forEach { if (it != tempFile) it.delete() }
-            if (targetFile.exists()) targetFile.delete()
-            tempFile.renameTo(targetFile)
-
-            _modelState.value = LlmModelState.Ready(
-                modelName = targetFile.name,
-                sizeBytes = targetFile.length(),
-                filePath = targetFile.absolutePath
-            )
-            Result.success(targetFile)
-        } catch (e: Exception) {
-            val msg = e.localizedMessage ?: "Model import failed"
-            _modelState.value = LlmModelState.Error(msg)
-            Result.failure(e)
-        }
-    }
-
-    private fun resolveFileName(context: Context, uri: Uri): String? {
-        return try {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) c.getString(0) else null
-            } ?: uri.lastPathSegment
-        } catch (_: Exception) {
-            uri.lastPathSegment
-        }
-    }
 
     suspend fun extractTextFromBitmap(bitmap: Bitmap): Result<String> = withContext(Dispatchers.Default) {
         try {
@@ -333,31 +123,15 @@ object OnDeviceOrderScannerManager {
     }
 
     /**
-     * Parses a scanned receipt or order list text into cart-ready [CartLineItem] entries.
-     * Uses the downloaded on-device MediaPipe LLM when present (falling back cleanly to deterministic parsing),
-     * then matches every extracted item against [inventory] via [SmartItemMatcher].
+     * Parses a scanned receipt or order list text into cart-ready [CartLineItem] entries, matching every
+     * extracted item against [inventory] via [SmartItemMatcher].
      */
     suspend fun parseOrderListToCart(
         rawText: String,
         inventory: List<InventoryItemWithVariants>,
-        context: Context? = null,
         vertical: ShopVertical = SyncManager.getActiveVertical()
     ): OrderScanResult = withContext(Dispatchers.Default) {
-        var textForParsing = rawText
-        var usedLlm = false
-
-        if (context != null) {
-            val modelFile = getDownloadedModelFile(context)
-            if (modelFile != null) {
-                val llmExtracted = runOnDeviceLlmExtraction(context, modelFile, rawText)
-                if (!llmExtracted.isNullOrBlank()) {
-                    textForParsing = llmExtracted
-                    usedLlm = true
-                }
-            }
-        }
-
-        val parsedLines = extractOrderLines(textForParsing)
+        val parsedLines = extractOrderLines(rawText)
         val mergedByVariant = LinkedHashMap<String, CartLineItem>()
         val unmatched = ArrayList<String>()
 
@@ -395,68 +169,8 @@ object OnDeviceOrderScannerManager {
         OrderScanResult(
             rawOcrText = rawText,
             matchedCartLines = mergedByVariant.values.toList(),
-            unmatchedLines = unmatched,
-            usedOnDeviceLlm = usedLlm
+            unmatchedLines = unmatched
         )
-    }
-
-    /**
-     * Stock-in variant of the optional on-device LLM clean-up: one line per item as
-     * `ITEM | QTY | UNIT | RATE | AMOUNT` (`-` when unknown). Returns null when no model is installed or it
-     * fails, so callers fall back to the raw OCR text.
-     */
-    suspend fun extractStockLines(context: Context, rawText: String): String? = withContext(Dispatchers.Default) {
-        val modelFile = getDownloadedModelFile(context) ?: return@withContext null
-        try {
-            val options = LlmInference.LlmInferenceOptions.builder()
-                .setModelPath(modelFile.absolutePath)
-                .setMaxTokens(768)
-                .build()
-            val inference = LlmInference.createFromOptions(context, options)
-            try {
-                val prompt = buildString {
-                    appendLine("Extract each product received from this supplier bill or handwritten stock list.")
-                    appendLine("Output one item per line strictly in format: ITEM | QTY | UNIT | RATE | AMOUNT")
-                    appendLine("Use - for any value that is not written. Keep size and brand words in ITEM.")
-                    appendLine("Ignore totals, taxes, dates, bill numbers, phone numbers, headers and shop names.")
-                    appendLine("---")
-                    appendLine(rawText.take(3000))
-                }
-                inference.generateResponse(prompt)?.trim()?.takeIf { it.contains('|') }
-            } finally {
-                inference.close()
-            }
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
-    private fun runOnDeviceLlmExtraction(
-        context: Context,
-        modelFile: File,
-        rawText: String
-    ): String? {
-        return try {
-            val options = LlmInference.LlmInferenceOptions.builder()
-                .setModelPath(modelFile.absolutePath)
-                .setMaxTokens(512)
-                .build()
-            val inference = LlmInference.createFromOptions(context, options)
-            try {
-                val prompt = buildString {
-                    appendLine("Extract each ordered product and quantity from this shop receipt/order list.")
-                    appendLine("Output one item per line strictly in format: ITEM_NAME | VARIANT | QUANTITY | UNIT")
-                    appendLine("Ignore totals, dates, headers, phone numbers, and shop names.")
-                    appendLine("---")
-                    appendLine(rawText.take(2500))
-                }
-                inference.generateResponse(prompt)?.trim()
-            } finally {
-                inference.close()
-            }
-        } catch (_: Throwable) {
-            null
-        }
     }
 
     internal fun extractOrderLines(rawText: String): List<ParsedOrderLine> {
@@ -467,7 +181,7 @@ object OnDeviceOrderScannerManager {
 
         val results = ArrayList<ParsedOrderLine>()
         for (rawLine in rawRows) {
-            // 1. Check pipe-delimited LLM output format: ITEM | VARIANT | QTY | UNIT
+            // 1. Pipe-delimited lists: ITEM | VARIANT | QTY | UNIT
             if (rawLine.contains('|')) {
                 val parts = rawLine.split('|').map { it.trim() }
                 if (parts.size >= 3) {

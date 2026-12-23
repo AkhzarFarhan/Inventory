@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.unit.dp
 import com.shopledger.pos.R
 import com.shopledger.pos.core.format.IndianCurrencyFormatter
@@ -309,6 +310,7 @@ fun ConfirmDialog(
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
     destructive: Boolean = false,
+    dismissText: String = stringResource(R.string.action_cancel),
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -326,7 +328,7 @@ fun ConfirmDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.heightIn(min = ShopLedgerTokens.minTouch)) {
-                Text(stringResource(R.string.action_cancel), style = MaterialTheme.typography.labelLarge)
+                Text(dismissText, style = MaterialTheme.typography.labelLarge)
             }
         },
     )
@@ -372,14 +374,18 @@ fun SegmentedChoice(
                 .weight(1f)
                 .heightIn(min = ShopLedgerTokens.minTouch)
                 .semantics { selected = chosen; role = Role.RadioButton }
+            // Three Hindi labels must fit side by side on a 320dp phone: little side padding, two lines before cutting off.
+            val padding = PaddingValues(horizontal = ShopLedgerTokens.spacingS, vertical = ShopLedgerTokens.spacingS)
+            val text: @Composable () -> Unit = {
+                Text(
+                    label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center,
+                    maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
+            }
             if (chosen) {
-                Button(onClick = { onSelect(index) }, modifier = sized, shape = MaterialTheme.shapes.medium) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                Button(onClick = { onSelect(index) }, modifier = sized, shape = MaterialTheme.shapes.medium, contentPadding = padding) { text() }
             } else {
-                OutlinedButton(onClick = { onSelect(index) }, modifier = sized, shape = MaterialTheme.shapes.medium) {
-                    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
+                OutlinedButton(onClick = { onSelect(index) }, modifier = sized, shape = MaterialTheme.shapes.medium, contentPadding = padding) { text() }
             }
         }
     }

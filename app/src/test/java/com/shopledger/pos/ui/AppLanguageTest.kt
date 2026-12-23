@@ -11,6 +11,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
 import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
@@ -34,6 +35,14 @@ class AppLanguageTest {
     fun defaultIsEnglish() {
         assertEquals(AppLanguage.ENGLISH, AppLanguageStore.get(context))
         assertEquals("en", AppLanguageStore.wrap(context).resources.configuration.locales[0].language)
+    }
+
+    @Test
+    @Config(qualifiers = "hi-rIN")
+    fun aPhoneSetToHindiStartsInHindi_untilAnotherLanguageIsChosen() {
+        assertEquals(AppLanguage.HINDI, AppLanguageStore.get(context))
+        AppLanguageStore.set(context, AppLanguage.ENGLISH)
+        assertEquals(AppLanguage.ENGLISH, AppLanguageStore.get(context))
     }
 
     @Test

@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
-
-    <uses-sdk tools:overrideLibrary="com.google.mediapipe.tasks.genai" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <!-- Bluetooth permissions for 58mm / 80mm ESC/POS Thermal Receipt Printers -->
     <uses-permission
@@ -16,10 +12,11 @@
     <uses-permission
         android:name="android.permission.BLUETOOTH_ADMIN"
         android:maxSdkVersion="30" />
-    <uses-permission
-        android:name="android.permission.BLUETOOTH_SCAN"
-        android:usesPermissionFlags="neverForLocation" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+    <!-- Helpful, never required: phones without them can still install the app from the Play Store. -->
+    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Required on Android 11+ (API 30+) to target WhatsApp / WhatsApp Business directly -->
     <queries>
@@ -67,10 +64,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- On-demand Google Play Services OCR model download (zero APK bloat) -->
+        <!-- Google Play services downloads the photo reader and barcode scanner when the app is installed, so the first scan
+             in the shop does not wait for a download. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
-            android:value="ocr" />
+            android:value="ocr,barcode_ui" />
     </application>
 
 </manifest>

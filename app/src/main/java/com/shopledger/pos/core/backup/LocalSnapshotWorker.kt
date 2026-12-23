@@ -33,14 +33,15 @@ class LocalSnapshotWorker(context: Context, params: WorkerParameters) : Coroutin
         fun schedule(context: Context) {
             val request = PeriodicWorkRequestBuilder<LocalSnapshotWorker>(24, TimeUnit.HOURS)
                 .setConstraints(
+                    // Not "device idle": a counter phone that is used all day, or an aggressive battery saver, could
+                    // then go for weeks without a copy. The copy itself takes about a second.
                     Constraints.Builder()
                         .setRequiresBatteryNotLow(true)
-                        .setRequiresDeviceIdle(true)
                         .build()
                 )
                 .build()
             WorkManager.getInstance(context.applicationContext)
-                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.KEEP, request)
+                .enqueueUniquePeriodicWork(WORK_NAME, ExistingPeriodicWorkPolicy.UPDATE, request)
         }
     }
 }

@@ -1,5 +1,7 @@
 package com.shopledger.pos.ui.i18n
 
+import android.content.res.Resources
+import androidx.core.os.ConfigurationCompat
 import android.content.Context
 import android.content.res.Configuration
 import java.util.Locale
@@ -18,10 +20,12 @@ object AppLanguageStore {
     private const val PREFS = "shopledger_ui_prefs"
     private const val KEY = "app_language"
 
-    fun get(context: Context): AppLanguage =
-        AppLanguage.fromTag(
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
-        )
+    /** The chosen language; until one is chosen, Hindi on a phone that is set to Hindi, otherwise English. */
+    fun get(context: Context): AppLanguage {
+        val saved = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
+        // System resources, because [wrap] changes the default locale of this process.
+        return AppLanguage.fromTag(saved ?: ConfigurationCompat.getLocales(Resources.getSystem().configuration)[0]?.language)
+    }
 
     fun set(context: Context, language: AppLanguage) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

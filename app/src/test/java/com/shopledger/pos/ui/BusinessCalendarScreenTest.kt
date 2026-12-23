@@ -142,7 +142,7 @@ class BusinessCalendarScreenTest {
             }
         }
         compose.onNodeWithText("Stock-in").assertDoesNotExist()
-        compose.onNodeWithText("Unlock seller mode to see stock-in and distributor payments.").assertIsDisplayed()
+        compose.onNodeWithText("Turn on owner mode to see stock-in and distributor payments.").assertIsDisplayed()
     }
 
     @Test

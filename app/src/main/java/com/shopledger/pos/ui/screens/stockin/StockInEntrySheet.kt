@@ -63,7 +63,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun StockInEntrySheet(
     visible: Boolean,
     isSellerUnlocked: Boolean,
-    onRequestUnlock: () -> Unit,
+    /** Unlocks owner mode (asking for the PIN if there is one) and then runs what the owner tapped. */
+    onRequestUnlock: (then: () -> Unit) -> Unit,
     onAddManually: () -> Unit,
     onDismiss: () -> Unit,
     onManualBill: () -> Unit = {},
@@ -97,6 +98,10 @@ fun StockInEntrySheet(
     /** Run [start] now, or after the user agrees to throw the unsaved review away. */
     fun guarded(start: () -> Unit) {
         if (hasUnsavedReview) pendingStart = start else start()
+    }
+
+    fun ownerOnly(action: () -> Unit) {
+        if (isSellerUnlocked) action() else onRequestUnlock(action)
     }
 
     if (!visible) return
@@ -141,9 +146,7 @@ fun StockInEntrySheet(
             PrimaryActionButton(
                 text = stringResource(R.string.stock_in_scan),
                 onClick = {
-                    if (!isSellerUnlocked) {
-                        onRequestUnlock()
-                    } else guarded {
+                    ownerOnly { guarded {
                       if (activity != null) {
                         val options = GmsDocumentScannerOptions.Builder()
                             .setGalleryImportAllowed(true)
@@ -158,26 +161,26 @@ fun StockInEntrySheet(
                       } else {
                         cameraFallbackLauncher.launch(null)
                       }
-                    }
+                    } }
                 },
                 icon = Icons.Filled.CameraAlt,
                 enabled = !reading,
             )
             SecondaryActionButton(
                 text = stringResource(R.string.stock_in_pick_photo),
-                onClick = { if (isSellerUnlocked) guarded { galleryLauncher.launch("image/*") } else onRequestUnlock() },
+                onClick = { ownerOnly { guarded { galleryLauncher.launch("image/*") } } },
                 icon = Icons.Filled.PhotoLibrary,
                 enabled = !reading,
             )
             SecondaryActionButton(
                 text = stringResource(R.string.stock_in_manual_bill),
-                onClick = { if (isSellerUnlocked) guarded { onManualBill() } else onRequestUnlock() },
+                onClick = { ownerOnly { guarded { onManualBill() } } },
                 icon = Icons.Filled.Receipt,
                 enabled = !reading,
             )
             SecondaryActionButton(
                 text = stringResource(R.string.stock_in_add_manually),
-                onClick = { if (isSellerUnlocked) onAddManually() else onRequestUnlock() },
+                onClick = { ownerOnly { onAddManually() } },
                 icon = Icons.Filled.Edit,
                 enabled = !reading,
             )

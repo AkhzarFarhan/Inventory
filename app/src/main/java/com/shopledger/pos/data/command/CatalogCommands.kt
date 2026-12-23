@@ -6,6 +6,7 @@ import com.shopledger.pos.data.local.LpsDatabase
 import com.shopledger.pos.data.local.entity.DeviceEntity
 import com.shopledger.pos.data.local.entity.InventoryItemEntity
 import com.shopledger.pos.data.local.entity.ItemVariantEntity
+import com.shopledger.pos.data.repository.StarterCatalog
 import java.util.Locale
 
 data class VariantSpec(
@@ -211,6 +212,22 @@ class CatalogCommands(private val db: LpsDatabase, private val env: CommandEnvir
             Unit to itemId
         }
     }
+
+    /**
+     * Removes every practice item in one step; nothing is queued for sync because samples never are. Items the owner
+     * renamed are kept, and so are all bills. Returns the number of items removed.
+     */
+    suspend fun removeSampleItems(actionId: String): Int =
+        writer.runIdempotent(actionId, "REMOVE_SAMPLES", replay = { it.toIntOrNull() ?: 0 }) {
+            if (env.actor().role == Role.STAFF) throw CommandException.PermissionDenied(R.string.msg_owner_only_delete)
+            val now = env.now()
+            val samples = inventory.getAllRawItems().filter(StarterCatalog::isRemovableSample)
+            samples.forEach {
+                inventory.softDeleteItem(it.id, now)
+                inventory.softDeleteVariantsForItem(it.id, now)
+            }
+            samples.size to samples.size.toString()
+        }
 
     /** Give exactly one of [deltaMilli] (a correction) or [targetMilli] (a physical count). Returns new stock. */
     suspend fun adjustStock(

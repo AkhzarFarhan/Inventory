@@ -1,6 +1,6 @@
 package com.shopledger.pos.ui.screens.items
 
-import android.content.Intent
+import com.shopledger.pos.core.voice.VoiceSearch
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -135,6 +135,10 @@ fun ItemsHomeScreen(
     onVoiceSearchResult: ((String) -> Unit)? = null,
     onRenameCart: ((cartId: String, newLabel: String) -> Unit)? = null,
     onCloseCart: ((cartId: String) -> Unit)? = null,
+    /** Shown above the list, but never while the shopkeeper is searching. */
+    notice: HomeNotice? = null,
+    /** Language the microphone listens in; see [VoiceSearch.languageFor]. */
+    voiceLanguage: String = "en-IN",
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -205,17 +209,7 @@ fun ItemsHomeScreen(
                         IconButton(
                             onClick = {
                                 runCatching {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                                        )
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_PROMPT,
-                                            context.getString(R.string.items_search_hint),
-                                        )
-                                    }
-                                    voiceLauncher.launch(intent)
+                                    voiceLauncher.launch(VoiceSearch.intent(context.getString(R.string.items_search_hint), voiceLanguage))
                                 }.onFailure {
                                     AppErrorManager.reportInfo(
                                         UiText.Res(R.string.voice_unavailable_title),
@@ -255,6 +249,9 @@ fun ItemsHomeScreen(
                 ),
                 modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused },
             )
+            if (notice != null && !searchFocused && searchQuery.isBlank()) {
+                HomeNoticeCard(notice)
+            }
             if (resumeStockInRows != null) {
                 ResumeStockInCard(resumeStockInRows, onResumeStockIn)
             }

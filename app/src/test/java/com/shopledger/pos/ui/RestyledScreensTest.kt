@@ -168,7 +168,7 @@ class RestyledScreensTest {
         var closed = 0
         compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(false), onDismiss = { closed++ }) } }
         compose.onNodeWithText("Share receipt picture on WhatsApp").assertExists()
-        compose.onNodeWithText("Print receipt (58 mm Bluetooth)").assertExists()
+        compose.onNodeWithText("Print receipt (Bluetooth)").assertExists()
         compose.onNodeWithText("Hinge", substring = true).assertExists()
         click("Done")
         assertEquals(1, closed)
@@ -201,7 +201,6 @@ class RestyledScreensTest {
         compose.onNodeWithText("Scan with camera").assertExists()
         compose.onNodeWithText("Pick a photo").assertExists()
         compose.onNodeWithText("Read text and fill Cart 1").assertExists()
-        compose.onNodeWithText("No AI file").assertExists()
     }
 
     // ---- Add / edit item ----

@@ -1,27 +1,41 @@
 package com.shopledger.pos
 
+import android.app.KeyguardManager
+import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.shopledger.pos.core.backup.OffPhoneBackup
+import com.shopledger.pos.core.security.OwnerPinGuard
+import com.shopledger.pos.core.update.AppUpdateManager
+import com.shopledger.pos.core.update.UpdateStatus
+import com.shopledger.pos.core.voice.VoiceSearch
+import com.shopledger.pos.data.repository.StarterCatalog
+import com.shopledger.pos.ui.screens.help.HelpSheet
+import com.shopledger.pos.ui.screens.items.HomeNotice
+import com.shopledger.pos.ui.screens.security.OwnerPinDialog
+import com.shopledger.pos.ui.screens.settings.BackupSheet
+import com.shopledger.pos.ui.screens.settings.CostCodeSheet
+import com.shopledger.pos.ui.screens.settings.rememberRestoreActions
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -44,7 +58,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.CancellationException
@@ -95,7 +108,6 @@ import com.shopledger.pos.ui.screens.setup.SetupEvent
 import com.shopledger.pos.ui.screens.setup.SetupWizardHost
 import com.shopledger.pos.ui.screens.sales.BillsTab
 import com.shopledger.pos.ui.screens.sales.ReceiptShareDialog
-import com.shopledger.pos.ui.screens.settings.CloudSyncAndBackupSheet
 import com.shopledger.pos.ui.theme.ShopLedgerTheme
 
 class MainActivity : ComponentActivity() {
@@ -110,25 +122,24 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         setContent {
-            ShopLedgerTheme {
+            // Android 15+ draws apps under the status and navigation bars. One padding here keeps every screen clear of them
+            // and of the keyboard; screens inside then see no insets left to handle.
+            ShopLedgerTheme { Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).safeDrawingPadding()) {
                 val health by DatabaseHealth.state.collectAsState()
                 when (val current = health) {
                     is DatabaseHealth.State.Failed -> DatabaseRecoveryScreen(
                         reason = current.reason,
                         hasSafetyCopy = current.safetyCopy != null,
                         onShareSafetyCopy = {
-                            current.safetyCopy?.let { BackupShare.share(this, it, getString(R.string.share_data_file_chooser)) }
+                            current.safetyCopy?.let { BackupShare.share(this@MainActivity, it, getString(R.string.share_data_file_chooser)) }
                         },
-                        onRetry = { AppRestarter.restart(this) },
+                        onRetry = { AppRestarter.restart(this@MainActivity) },
                         latestSnapshotTime = remember { (application as ShopLedgerApp).backupManager.latestSnapshot()?.lastModified() },
                         onRestoreSnapshot = {
-                            val app = application as ShopLedgerApp
-                            stageRestore(app) {
-                                val latest = app.backupManager.latestSnapshot() ?: throw BackupException("There is no automatic backup yet", userMessage = R.string.msg_backup_none)
-                                app.backupManager.stageRestoreFromSnapshot(latest)
-                            }
+                            restoreLatestSnapshot(application as ShopLedgerApp)
                         }
                     )
                     DatabaseHealth.State.Ok -> {
@@ -136,7 +147,7 @@ class MainActivity : ComponentActivity() {
                         if (setupDone) LpsHardwareMainApp(viewModel = viewModel) else FirstRunSetup(viewModel)
                     }
                 }
-            }
+            } }
         }
     }
 }
@@ -191,7 +202,6 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
         carts.firstOrNull { it.cartId == activeCartId } ?: carts.first()
     }
     val activeReceipt by viewModel.activeReceiptForSharing.collectAsState()
-    val pendingSyncCount by viewModel.pendingSyncCountState.collectAsState()
     val activeSellerName by SyncManager.sellerNameFlow.collectAsState()
     val savedItemDraft by ItemDraftManager.draftFlow.collectAsState()
     val parties by viewModel.partiesState.collectAsState()
@@ -232,7 +242,10 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
     var showCheckout by rememberSaveable { mutableStateOf(false) }
     var showSetupAgain by rememberSaveable { mutableStateOf(false) }
     var showOrderScanSheet by remember { mutableStateOf(false) }
-    var showCloudSyncSheet by remember { mutableStateOf(false) }
+    var showBackupSheet by rememberSaveable { mutableStateOf(false) }
+    var showCostCodeSheet by rememberSaveable { mutableStateOf(false) }
+    var showHelpSheet by rememberSaveable { mutableStateOf(false) }
+    var confirmRemoveSamples by rememberSaveable { mutableStateOf(false) }
     var openDistributorId by rememberSaveable { mutableStateOf<String?>(null) }
     var payDistributorId by rememberSaveable { mutableStateOf<String?>(null) }
     var openPurchaseBillId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -241,21 +254,79 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
             openDistributorId = null
             payDistributorId = null
             openPurchaseBillId = null
+            showCostCodeSheet = false
+            confirmRemoveSamples = false
         }
     }
-    var showOwnerPinDialog by remember { mutableStateOf(false) }
-    var pinEntryInput by remember { mutableStateOf("") }
-    val wrongPinTitle = stringResource(R.string.pin_wrong)
-
-    val requestToggleSeller = {
-        if (isSellerUnlocked) {
-            viewModel.toggleSellerUnlocked()
-        } else if (SyncManager.hasOwnerPin()) {
-            pinEntryInput = ""
-            showOwnerPinDialog = true
-        } else {
-            viewModel.toggleSellerUnlocked()
+    val pinGuard = remember { OwnerPinGuard.forApp(context) }
+    // What the owner tapped while owner mode was locked; runs as soon as the PIN is right.
+    var afterUnlock by remember { mutableStateOf<(() -> Unit)?>(null) }
+    val requireOwner: (() -> Unit) -> Unit = { action ->
+        when {
+            isSellerUnlocked -> action()
+            SyncManager.hasOwnerPin() -> afterUnlock = action
+            else -> {
+                viewModel.setSellerUnlocked(true)
+                action()
+            }
         }
+    }
+    val requestToggleSeller = {
+        if (isSellerUnlocked) viewModel.setSellerUnlocked(false) else requireOwner {}
+    }
+    val screenLockCheck = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            SyncManager.saveOwnerPin(context, "")
+            pinGuard.reset()
+            pinGuard.removedWithScreenLockAt = System.currentTimeMillis()
+            viewModel.setSellerUnlocked(true)
+            val action = afterUnlock
+            afterUnlock = null
+            action?.invoke()
+            AppErrorManager.reportInfo(UiText.Res(R.string.pin_removed_title), UiText.Res(R.string.pin_removed_detail))
+        }
+    }
+    AutoLockOwnerMode(isUnlocked = isSellerUnlocked, onLock = {
+        viewModel.setSellerUnlocked(false)
+        // Not closed on every lock: after Android ends the app behind the file picker, the picked backup still has to land here.
+        showBackupSheet = false
+    })
+
+    val offPhoneBackup by OffPhoneBackup.state.collectAsState()
+    val updateStatus by AppUpdateManager.status.collectAsState()
+    var updateCardHidden by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) { AppUpdateManager.checkOncePerDay(context) }
+    val samples = remember(allInventory) { allInventory.map { it.item }.filter(StarterCatalog::isRemovableSample) }
+    // A few trial bills of practice items are nothing to back up yet; "remove practice items" is the useful card then.
+    val hasShopData = parties.isNotEmpty() || purchaseBills.isNotEmpty() || allInventory.size > samples.size ||
+        salesHistory.size >= if (samples.isEmpty()) 1 else 10
+    val backupDue = remember(offPhoneBackup, hasShopData, currentTab) {
+        OffPhoneBackup.isDue(offPhoneBackup, hasShopData, System.currentTimeMillis())
+    }
+    val homeNotice = when {
+        backupDue -> HomeNotice(
+            title = stringResource(if (offPhoneBackup.savedAt == null) R.string.notice_backup_first_title else R.string.notice_backup_title),
+            message = stringResource(R.string.notice_backup_body),
+            actionText = stringResource(R.string.notice_backup_action),
+            onAction = { requireOwner { showBackupSheet = true } },
+            laterText = stringResource(R.string.notice_later),
+            onLater = { OffPhoneBackup.snooze(context) },
+        )
+        updateStatus is UpdateStatus.UpdateAvailable && !updateCardHidden -> HomeNotice(
+            title = stringResource(R.string.update_available, (updateStatus as UpdateStatus.UpdateAvailable).latestVersion),
+            message = stringResource(R.string.notice_update_body),
+            actionText = stringResource(R.string.notice_update_action),
+            onAction = { currentTab = AppTab.MORE },
+            laterText = stringResource(R.string.notice_later),
+            onLater = { updateCardHidden = true },
+        )
+        samples.isNotEmpty() -> HomeNotice(
+            title = stringResource(R.string.notice_samples_title),
+            message = stringResource(R.string.notice_samples_body),
+            actionText = stringResource(R.string.notice_samples_action),
+            onAction = { requireOwner { confirmRemoveSamples = true } },
+        )
+        else -> null
     }
 
     val duePartyCount = parties.count { it.partyType != "SUPPLIER" && it.currentBalancePaise > 0L }
@@ -296,8 +367,7 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
                         onSell = { showCheckout = true },
                         onOpenItem = { item, _, _ -> addSheetItemId = item.id },
                         onEditItem = { group, variant ->
-                            if (!isSellerUnlocked) requestToggleSeller()
-                            else activeEditorMode = ItemEditorMode.ManageItem(group, variant.id)
+                            requireOwner { activeEditorMode = ItemEditorMode.ManageItem(group, variant.id) }
                         },
                         onAddToCart = { item, variant ->
                             viewModel.addOrUpdateCartItem(item, variant, 1.0)
@@ -326,14 +396,15 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
                         onClearRecentSearches = viewModel::clearAllSearchHistory,
                         draftName = savedItemDraft?.takeIf { it.hasContent }?.itemName,
                         onResumeDraft = {
-                            if (!isSellerUnlocked) requestToggleSeller()
-                            else activeEditorMode = ItemEditorMode.AddNewItem
+                            requireOwner { activeEditorMode = ItemEditorMode.AddNewItem }
                         },
                         onDiscardDraft = { ItemDraftManager.clearDraft(context) },
                         onStockIn = { showStockInSheet = true },
                         // A review kept while seller mode is locked must stay findable: tap to unlock and continue.
                         resumeStockInRows = stockInReview?.rows?.size?.takeIf { !isSellerUnlocked },
                         onResumeStockIn = requestToggleSeller,
+                        notice = homeNotice,
+                        voiceLanguage = remember(allInventory) { VoiceSearch.languageFor(allInventory.map { it.item.displayName }) },
                     )
                     AppTab.BILLS -> BillsTab(
                         sales = salesHistory,
@@ -368,10 +439,11 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
                                 activity?.recreate()
                             }
                         },
-                        pendingSyncCount = pendingSyncCount,
                         loadDeviceCode = { withContext(Dispatchers.IO) { app.repository.localDeviceCode() } },
                         onSaveDeviceCode = { code -> withContext(Dispatchers.IO) { app.repository.setDeviceCode(code) } },
-                        onOpenAccountSheet = { showCloudSyncSheet = true },
+                        onOpenBackup = { requireOwner { showBackupSheet = true } },
+                        onOpenCostCode = { requireOwner { showCostCodeSheet = true } },
+                        onOpenHelp = { showHelpSheet = true },
                         onRunSetupAgain = { showSetupAgain = true },
                         setupIncludesPin = !SyncManager.hasOwnerPin() || isSellerUnlocked,
                     )
@@ -383,24 +455,21 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
         StockInEntrySheet(
             visible = showStockInSheet,
             isSellerUnlocked = isSellerUnlocked,
-            onRequestUnlock = requestToggleSeller,
+            onRequestUnlock = requireOwner,
             onManualBill = {
                 stockInViewModel.openManual()
                 showStockInSheet = false
             },
             onAddManually = {
-                if (!isSellerUnlocked) requestToggleSeller()
-                else {
-                    showStockInSheet = false
-                    activeEditorMode = ItemEditorMode.AddNewItem
-                }
+                showStockInSheet = false
+                activeEditorMode = ItemEditorMode.AddNewItem
             },
             onDismiss = { showStockInSheet = false },
             reading = stockInReading,
             hasUnsavedReview = stockInReview != null,
             onDiscardReview = { stockInViewModel.close() },
             onPhotos = { uris -> stockInViewModel.readPhotos(context, uris) },
-            onBitmap = { bitmap -> stockInViewModel.readBitmap(context, bitmap) },
+            onBitmap = { bitmap -> stockInViewModel.readBitmap(bitmap) },
         )
 
         openDistributorId?.takeIf { isSellerUnlocked }?.let { distId ->
@@ -677,11 +746,8 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
             )
         }
 
-        // Cloud Sync, Cipher Legend & Backup Sheet
-        if (showCloudSyncSheet) {
-            CloudSyncAndBackupSheet(
-                pendingSyncCount = pendingSyncCount,
-                isSellerUnlocked = isSellerUnlocked,
+        if (showBackupSheet) {
+            BackupSheet(
                 onExportBackupFile = {
                     withContext(Dispatchers.IO) {
                         runCatching { app.backupManager.exportShareableBackup() }
@@ -689,70 +755,94 @@ fun LpsHardwareMainApp(viewModel: MainViewModel) {
                             .getOrNull()
                     }
                 },
-                onRestoreBackupFile = { uri ->
-                    stageRestore(app) {
-                        val stream = app.contentResolver.openInputStream(uri) ?: throw BackupException("That file could not be opened", userMessage = R.string.msg_backup_unreadable)
-                        stream.use { app.backupManager.stageRestoreFromShareable(it) }
-                    }
-                },
+                onRestoreBackupFile = { uri -> restoreFromFile(app, uri) },
                 latestSnapshotTime = { app.backupManager.latestSnapshot()?.lastModified() },
-                onRestoreLatestSnapshot = {
-                    stageRestore(app) {
-                        val latest = app.backupManager.latestSnapshot() ?: throw BackupException("There is no automatic backup yet", userMessage = R.string.msg_backup_none)
-                        app.backupManager.stageRestoreFromSnapshot(latest)
-                    }
-                },
+                onRestoreLatestSnapshot = { restoreLatestSnapshot(app) },
                 onImportBackupJson = viewModel::importBackupJson,
-                loadDeviceCode = { withContext(Dispatchers.IO) { app.repository.localDeviceCode() } },
-                onSaveDeviceCode = { code -> withContext(Dispatchers.IO) { app.repository.setDeviceCode(code) } },
-                onDismiss = { showCloudSyncSheet = false }
+                onDismiss = { showBackupSheet = false },
+            )
+        }
+        if (showCostCodeSheet) CostCodeSheet(onDismiss = { showCostCodeSheet = false })
+        if (showHelpSheet) HelpSheet(onDismiss = { showHelpSheet = false })
+        if (confirmRemoveSamples) {
+            ConfirmDialog(
+                title = stringResource(R.string.samples_confirm_title),
+                message = stringResource(R.string.samples_confirm_body, samples.joinToString("\n") { "• " + it.displayName }),
+                confirmText = stringResource(R.string.notice_samples_action),
+                destructive = true,
+                onConfirm = {
+                    confirmRemoveSamples = false
+                    viewModel.removeSampleItems()
+                },
+                onDismiss = { confirmRemoveSamples = false },
             )
         }
     }
 
-    // Owner PIN check before unlocking cost and profit
-    if (showOwnerPinDialog) {
-        AlertDialog(
-            onDismissRequest = { showOwnerPinDialog = false },
-            title = { Text(stringResource(R.string.pin_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.pin_message), style = MaterialTheme.typography.bodyLarge)
-                    OutlinedTextField(
-                        value = pinEntryInput,
-                        onValueChange = { ch ->
-                            if (ch.all { it.isDigit() } && ch.length <= 6) pinEntryInput = ch
-                        },
-                        label = { Text(stringResource(R.string.pin_label)) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                        modifier = Modifier.fillMaxWidth()
-                    )
+    afterUnlock?.let { action ->
+        OwnerPinDialog(
+            guard = pinGuard,
+            isCorrect = SyncManager::verifyOwnerPin,
+            onUnlocked = {
+                afterUnlock = null
+                viewModel.setSellerUnlocked(true)
+                action()
+            },
+            onForgotPin = {
+                @Suppress("DEPRECATION")
+                val ask = (context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager)?.createConfirmDeviceCredentialIntent(
+                    context.getString(R.string.pin_forgot_title),
+                    context.getString(R.string.pin_forgot_detail),
+                )
+                if (ask == null || runCatching { screenLockCheck.launch(ask) }.isFailure) {
+                    afterUnlock = null
+                    AppErrorManager.reportWarning(UiText.Res(R.string.pin_forgot_title), UiText.Res(R.string.pin_forgot_no_lock))
                 }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (SyncManager.verifyOwnerPin(pinEntryInput.trim())) {
-                            showOwnerPinDialog = false
-                            pinEntryInput = ""
-                            viewModel.toggleSellerUnlocked()
-                        } else {
-                            Toast.makeText(context, wrongPinTitle, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp)
-                ) {
-                    Text(stringResource(R.string.pin_unlock), style = MaterialTheme.typography.labelLarge)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showOwnerPinDialog = false }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.action_cancel), style = MaterialTheme.typography.labelLarge)
-                }
-            }
+            onDismiss = { afterUnlock = null },
         )
     }
+}
+
+/**
+ * Hides buying prices again when the phone was put away for a while, so the next person who picks it up does not see
+ * them. Only when a PIN is set: without one anybody could switch owner mode on again anyway.
+ */
+@Composable
+private fun AutoLockOwnerMode(isUnlocked: Boolean, onLock: () -> Unit) {
+    val currentUnlocked by rememberUpdatedState(isUnlocked)
+    val currentOnLock by rememberUpdatedState(onLock)
+    val owner = LocalLifecycleOwner.current
+    DisposableEffect(owner) {
+        var leftAt: Long? = null
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> leftAt = SystemClock.elapsedRealtime()
+                Lifecycle.Event.ON_START -> {
+                    val away = leftAt?.let { SystemClock.elapsedRealtime() - it } ?: 0L
+                    leftAt = null
+                    if (away >= AUTO_LOCK_AFTER_MS && currentUnlocked && SyncManager.hasOwnerPin()) currentOnLock()
+                }
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+}
+
+private const val AUTO_LOCK_AFTER_MS = 5 * 60 * 1000L
+
+private suspend fun restoreFromFile(app: ShopLedgerApp, uri: Uri): String? = stageRestore(app) {
+    val stream = app.contentResolver.openInputStream(uri)
+        ?: throw BackupException("That file could not be opened", userMessage = R.string.msg_backup_unreadable)
+    stream.use { app.backupManager.stageRestoreFromShareable(it) }
+}
+
+private suspend fun restoreLatestSnapshot(app: ShopLedgerApp): String? = stageRestore(app) {
+    val latest = app.backupManager.latestSnapshot()
+        ?: throw BackupException("There is no automatic backup yet", userMessage = R.string.msg_backup_none)
+    app.backupManager.stageRestoreFromSnapshot(latest)
 }
 
 /** First launch of a fresh install: the wizard replaces the main UI until it finishes (sample items are decided here). */
@@ -761,6 +851,11 @@ private fun FirstRunSetup(viewModel: MainViewModel) {
     val context = LocalContext.current
     val activity = context as? Activity
     val saving by viewModel.setupSaving.collectAsState()
+    val app = context.applicationContext as ShopLedgerApp
+    val restore = rememberRestoreActions(
+        onRestoreFile = { uri -> restoreFromFile(app, uri) },
+        onRestoreLatest = { restoreLatestSnapshot(app) },
+    )
     Box(modifier = Modifier.fillMaxSize()) {
         Surface(modifier = Modifier.fillMaxSize()) {
             SetupWizardHost(
@@ -771,8 +866,9 @@ private fun FirstRunSetup(viewModel: MainViewModel) {
                 language = remember { AppLanguageStore.get(context) },
                 onLanguageSelected = { lang -> switchLanguage(context, activity, lang) },
                 saving = saving,
+                onRestoreBackup = restore.chooseFile,
                 onFinish = { done ->
-                    viewModel.finishSetup(done.sampleData) {
+                    viewModel.finishSetup(done.sampleData, done.vertical) {
                         saveSetupChoices(context, done)
                         SyncManager.saveSetupCompleted(context, true)
                     }

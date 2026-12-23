@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.khata
 
+import com.shopledger.pos.ui.components.ContactPickerIcon
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
@@ -452,6 +453,12 @@ fun PartiesKhataScreen(
                         value = partyPhone,
                         onValueChange = { partyPhone = it },
                         label = { Text(stringResource(R.string.khata_field_phone)) },
+                        trailingIcon = {
+                            ContactPickerIcon { contact ->
+                                partyPhone = contact.phone
+                                if (partyName.isBlank()) partyName = contact.name
+                            }
+                        },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         shape = MaterialTheme.shapes.medium,

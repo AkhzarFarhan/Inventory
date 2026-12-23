@@ -5,7 +5,7 @@ Ultra-lightweight, offline-first multi-shop Android application (`com.shopledger
 ## Key Features
 1. **Seller-Safe Secret Coded Purchase Price (`CostCipherEngine` & `CostCipherGlyphs`)**:
    - Encodes purchase prices into customizable 10-symbol cipher codes (or hidden mode) so buyers at the counter cannot read cost prices.
-   - **Buyer-Safe Default**: Numeric purchase prices, net margins (`₹` & `%`), and Shop Margin Breakdown are hidden by default and only revealed when the seller explicitly unlocks **Seller Mode** in the top bar.
+   - **Buyer-Safe Default**: Numeric purchase prices, net margins (`₹` & `%`), and Shop Margin Breakdown are hidden by default and only revealed when the seller explicitly unlocks **Owner mode** in the top bar.
    - **Live Counter Preview & Progressive Item Entry (`AddEditItemSheet`)**: Shows a real-time buyer-safe / Seller-Mode counter preview card while adding or editing items, keeping common fields upfront and tucking optional dimensions, unit, and barcode behind an expand toggle.
 2. **Fast Counter Catalog, Inline Stepper & Multi-Cart (`ItemsHomeScreen` & `CartSwitcher`)**:
    - Compact counter header with **Voice Search** (`Mic`), Hinglish/English fuzzy search (`SmartItemMatcher`), flowing `Top sold`, `Low Stock`, and category filter chips, plus an A–Z quick-jump index for 25+ item catalogs.
@@ -25,4 +25,11 @@ Ultra-lightweight, offline-first multi-shop Android application (`com.shopledger
    - Photograph printed supplier bills or handwritten lists for on-device extraction into Stock In / Khata lines; nightly encrypted on-device backups (last 7) plus shareable backup files and health-checked restore.
 
 6. **English / Hindi, TalkBack Accessibility & First-Run Setup Wizard**:
-   - Every screen is localized in **English** and **Hindi** (parity-tested, switchable in **More**) with large touch targets and TalkBack labels, plus a **setup wizard** on first launch for shop profile, custom coded price mode, optional owner PIN, and sample catalog.
+   - Every screen is localized in **English** and **Hindi** (parity-tested, switchable in **More**) with large touch targets and TalkBack labels, plus a **setup wizard** on first launch for shop profile, custom coded price mode, optional owner PIN, and practice items that match the shop type.
+
+## Build and release
+
+- Two editions: `direct` (an APK that updates itself) and `play` (for the Play Store, no self-update).
+- Tests: `./gradlew testDirectDebugUnitTest`. Installable test build: `./gradlew assembleDirectDebug`.
+- Release builds are signed only with the private release key; see [docs/LAUNCH_PLAN.md](docs/LAUNCH_PLAN.md) for the key,
+  the rollout to shops and the known limits. The privacy policy text is in [docs/PRIVACY_POLICY.md](docs/PRIVACY_POLICY.md).

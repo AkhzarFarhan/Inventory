@@ -3,7 +3,9 @@ package com.shopledger.pos
 import android.app.Application
 import com.shopledger.pos.core.auth.GoogleAuthManager
 import com.shopledger.pos.core.backup.BackupManager
+import com.shopledger.pos.core.backup.BackupShopDetails
 import com.shopledger.pos.core.backup.LocalSnapshotWorker
+import com.shopledger.pos.core.backup.OffPhoneBackup
 import com.shopledger.pos.core.draft.ItemDraftManager
 import com.shopledger.pos.core.error.AppErrorManager
 import com.shopledger.pos.core.sync.SyncManager
@@ -41,6 +43,7 @@ class ShopLedgerApp : Application() {
             .onFailure { AppErrorManager.reportError(UiText.Res(R.string.err_auth_init_title), it) }
         runCatching { SyncManager.init(this) }
             .onFailure { AppErrorManager.reportError(UiText.Res(R.string.err_settings_init_title), it) }
+        runCatching { OffPhoneBackup.init(this) }
         database = LpsDatabase.getInstance(this)
         // getInstance has already swapped in a staged restore (if any); the marker says it still needs confirming.
         val restoring = PendingRestore.isPending(this, LpsDatabase.DB_NAME)
@@ -58,7 +61,8 @@ class ShopLedgerApp : Application() {
                     this, LpsDatabase.DB_NAME, { LpsDatabase.getInstance(this) }, { LpsDatabase.closeInstance() }
                 )
             ) {
-                is PendingRestore.Outcome.Restored ->
+                is PendingRestore.Outcome.Restored -> {
+                    applyRestoredShopDetails()
                     if (outcome.violations.isEmpty()) {
                         AppErrorManager.reportSuccess(UiText.Res(R.string.msg_restore_done_title), UiText.Res(R.string.msg_restore_done))
                     } else {
@@ -68,6 +72,7 @@ class ShopLedgerApp : Application() {
                             UiText.Res(R.string.msg_restore_odd),
                         )
                     }
+                }
                 is PendingRestore.Outcome.RolledBack -> {
                     // Health was reset when the original came back; only a failure of the original shows recovery.
                     database = LpsDatabase.getInstance(this)
@@ -101,6 +106,19 @@ class ShopLedgerApp : Application() {
                 .onFailure { AppErrorManager.reportError(UiText.Res(R.string.err_backup_schedule_title), it) }
             if (BuildConfig.DEBUG) verifyLedgerInBackground()
         }
+    }
+
+    /**
+     * A restored shop is a shop that is already set up: bring back its name, UPI ID and cost code, skip the first-run
+     * questions (the restore may have been started from there), and never add sample items to it.
+     */
+    private fun applyRestoredShopDetails() {
+        runCatching {
+            val details = BackupShopDetails.readAndRemove(LpsDatabase.getInstance(this).openHelper.writableDatabase)
+            SyncManager.applyRestoredShopDetails(this, details)
+        }.onFailure { android.util.Log.w("ShopLedgerPOS", "Shop details in the backup could not be read", it) }
+        LpsRepository.markStarterCatalogDecided(this)
+        SyncManager.saveSetupCompleted(this, true)
     }
 
     private fun markUpgradeFailed(error: Throwable) {

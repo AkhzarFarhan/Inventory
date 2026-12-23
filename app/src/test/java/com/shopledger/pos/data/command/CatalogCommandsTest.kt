@@ -1,7 +1,9 @@
 package com.shopledger.pos.data.command
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.shopledger.pos.core.nlp.ShopVertical
 import com.shopledger.pos.data.local.LpsDatabase
+import com.shopledger.pos.data.repository.StarterCatalog
 import com.shopledger.pos.testing.TestEnv
 import com.shopledger.pos.testing.expectFailure
 import com.shopledger.pos.testing.newTestDatabase
@@ -142,5 +144,21 @@ class CatalogCommandsTest {
         )
         assertEquals(14_000L, onlyVariant(itemId).stockMilliUnits)
         assertEquals(-15_000L, db.shopPartyAndLedgerDao().getPartyById(supplierId)!!.currentBalancePaise)
+    }
+
+    @Test
+    fun removeSampleItems_removesOnlyUnrenamedSamples() = runBlocking {
+        StarterCatalog.itemsFor(ShopVertical.KIRANA).forEach { catalog.createItem(it.actionId, it.name, it.category, it.variants, isDemo = true) }
+        val samples = StarterCatalog.itemsFor(ShopVertical.KIRANA)
+        val own = catalog.createItem("own", "Sugar (Cheeni)", "Staples & Grains", listOf(hinge()))
+        val renamed = db.inventoryDao().getAllRawItems().first { it.displayName == "Iodised Salt (Namak)" }
+        db.inventoryDao().updateItem(renamed.copy(displayName = "Tata Salt"))
+
+        assertEquals(samples.size - 1, catalog.removeSampleItems("r1"))
+        assertEquals("same action twice", samples.size - 1, catalog.removeSampleItems("r1"))
+
+        val left = db.inventoryDao().getAllActiveItemsSnapshot()
+        assertEquals(setOf(own, renamed.id), left.map { it.item.id }.toSet())
+        assertTrue(db.syncOutboxDao().all().none { it.docId in samples.map { s -> s.actionId } })
     }
 }
