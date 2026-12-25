@@ -288,4 +288,20 @@ class SetupWizardTest {
         compose.onNodeWithText(str(R.string.setup_start_sample)).assertIsDisplayed()
         compose.onNodeWithText(str(R.string.setup_start_empty)).assertIsDisplayed()
     }
+
+    @Test
+    fun anExistingShopCanRestoreFromTheFirstStep() {
+        var restores = 0
+        compose.setContent {
+            ShopLedgerTheme {
+                SetupWizardHost(
+                    firstRun = true, initialName = "", initialVertical = ShopVertical.KIRANA, pinAvailable = true,
+                    language = AppLanguage.ENGLISH, onLanguageSelected = {}, onFinish = {}, onCancel = {},
+                    onRestoreBackup = { restores++ },
+                )
+            }
+        }
+        compose.onNodeWithText(str(R.string.setup_restore_button)).assertIsDisplayed().performClick()
+        assertEquals(1, restores)
+    }
 }

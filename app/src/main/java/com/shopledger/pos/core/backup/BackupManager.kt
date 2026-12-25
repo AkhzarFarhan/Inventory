@@ -3,6 +3,7 @@ package com.shopledger.pos.core.backup
 import android.content.Context
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
+import com.shopledger.pos.core.sync.SyncManager
 import com.shopledger.pos.data.local.LpsDatabase
 import java.io.BufferedInputStream
 import java.io.File
@@ -41,7 +42,9 @@ class BackupManager(
     private val cipher: SnapshotCipher,
     private val databaseProvider: () -> LpsDatabase,
     private val dbName: String = LpsDatabase.DB_NAME,
-    private val clock: () -> Long = { System.currentTimeMillis() }
+    private val clock: () -> Long = { System.currentTimeMillis() },
+    /** Shop name, UPI ID, cost code and so on, stored inside the backup copy so a new phone gets them back too. */
+    private val shopDetails: () -> Map<String, String> = { emptyMap() }
 ) {
     private val snapshotDir: File
         get() = File(context.filesDir, "backups").apply { mkdirs() }
@@ -224,6 +227,8 @@ class BackupManager(
                 sqlite.endTransaction()
             }
             SQLiteDatabase.openDatabase(copy.path, null, SQLiteDatabase.OPEN_READWRITE, DatabaseErrorHandler { }).use { snapshot ->
+                // Before the checkpoint, so it is folded in and covered by the integrity check like everything else.
+                BackupShopDetails.write(snapshot, shopDetails())
                 snapshot.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { c ->
                     if (!c.moveToFirst()) throw BackupException("The backup could not be folded into one file")
                     val busy = c.getInt(0)
@@ -314,7 +319,8 @@ class BackupManager(
             return BackupManager(
                 context = app,
                 cipher = KeystoreSnapshotCipher(),
-                databaseProvider = { LpsDatabase.getInstance(app) }
+                databaseProvider = { LpsDatabase.getInstance(app) },
+                shopDetails = { SyncManager.exportShopDetails(app) }
             )
         }
     }

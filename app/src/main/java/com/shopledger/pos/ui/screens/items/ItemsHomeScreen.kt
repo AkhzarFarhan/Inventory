@@ -1,6 +1,9 @@
 package com.shopledger.pos.ui.screens.items
 
-import android.content.Intent
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.shopledger.pos.ui.theme.FormAlertDialog
+import com.shopledger.pos.core.voice.VoiceSearch
 import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -36,7 +39,6 @@ import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ShoppingCart
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -135,6 +137,10 @@ fun ItemsHomeScreen(
     onVoiceSearchResult: ((String) -> Unit)? = null,
     onRenameCart: ((cartId: String, newLabel: String) -> Unit)? = null,
     onCloseCart: ((cartId: String) -> Unit)? = null,
+    /** Shown above the list, but never while the shopkeeper is searching. */
+    notice: HomeNotice? = null,
+    /** Language the microphone listens in; see [VoiceSearch.languageFor]. */
+    voiceLanguage: String = "en-IN",
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -205,17 +211,7 @@ fun ItemsHomeScreen(
                         IconButton(
                             onClick = {
                                 runCatching {
-                                    val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                            RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                                        )
-                                        putExtra(
-                                            RecognizerIntent.EXTRA_PROMPT,
-                                            context.getString(R.string.items_search_hint),
-                                        )
-                                    }
-                                    voiceLauncher.launch(intent)
+                                    voiceLauncher.launch(VoiceSearch.intent(context.getString(R.string.items_search_hint), voiceLanguage))
                                 }.onFailure {
                                     AppErrorManager.reportInfo(
                                         UiText.Res(R.string.voice_unavailable_title),
@@ -255,6 +251,9 @@ fun ItemsHomeScreen(
                 ),
                 modifier = Modifier.fillMaxWidth().onFocusChanged { searchFocused = it.isFocused },
             )
+            if (notice != null && !searchFocused && searchQuery.isBlank()) {
+                HomeNoticeCard(notice)
+            }
             if (resumeStockInRows != null) {
                 ResumeStockInCard(resumeStockInRows, onResumeStockIn)
             }
@@ -422,11 +421,11 @@ fun ItemsHomeScreen(
 
     managingCart?.let { target ->
         var renameInput by remember(target.cartId) { mutableStateOf(target.label) }
-        AlertDialog(
+        FormAlertDialog(
             onDismissRequest = { managingCart = null },
             title = { Text(stringResource(R.string.cart_quick_actions_title, target.label)) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)) {
                     OutlinedTextField(
                         value = renameInput,
                         onValueChange = { renameInput = it.take(24) },

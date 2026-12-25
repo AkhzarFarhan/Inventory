@@ -8,7 +8,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import com.shopledger.pos.BuildConfig
 import com.shopledger.pos.R
+import com.shopledger.pos.core.support.ProblemReport
 import com.shopledger.pos.ui.text.UiText
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 enum class MessageSeverity {
@@ -37,6 +41,7 @@ object AppErrorManager {
     private const val TAG = "ShopLedgerPOS"
     private const val CRASH_PREFS_NAME = "shopledger_crash_prefs"
     private const val KEY_LAST_CRASH_DETAIL = "last_crash_detail"
+    private const val KEY_LAST_CRASH_REPORT = "last_crash_report"
 
     /** Whether technical (throwable) text may be shown. Debug builds only; tests inject their own. */
     @Volatile
@@ -91,6 +96,11 @@ object AppErrorManager {
         }
     }
 
+    /** Where the app last crashed, without any message text (see [ProblemReport.describeCrash]); null when it never did. */
+    fun lastCrashReport(context: Context): String? =
+        context.applicationContext.getSharedPreferences(CRASH_PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LAST_CRASH_REPORT, null)
+
     fun installGlobalExceptionHandler(context: Context) {
         val appContext = context.applicationContext
         runCatching {
@@ -117,6 +127,10 @@ object AppErrorManager {
                     ?: throwable.javaClass.simpleName
                 prefs.edit()
                     .putString(KEY_LAST_CRASH_DETAIL, "${thread.name}: ${detail.take(200)}")
+                    .putString(
+                        KEY_LAST_CRASH_REPORT,
+                        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.ENGLISH).format(Date()) + " " + ProblemReport.describeCrash(throwable)
+                    )
                     .commit()
             }
             previousHandler?.uncaughtException(thread, throwable)

@@ -378,8 +378,7 @@ class StockInViewModel(
                 if (raw.isBlank() && error != null) {
                     AppErrorManager.reportError(photoNotRead, UiText.Res(R.string.stock_in_scan_failed), error)
                 } else {
-                    val text = if (raw.isBlank()) raw else OnDeviceOrderScannerManager.extractStockLines(app, raw) ?: raw
-                    withContext(Dispatchers.Default) { open(text, currentInventory(), uris.first(), rawText = raw) }
+                    withContext(Dispatchers.Default) { open(raw, currentInventory(), uris.first(), rawText = raw) }
                 }
             } finally {
                 _reading.value = false
@@ -388,15 +387,13 @@ class StockInViewModel(
     }
 
     /** Same as [readPhotos] for the single preview bitmap some cameras return. */
-    fun readBitmap(context: Context, bitmap: Bitmap) {
+    fun readBitmap(bitmap: Bitmap) {
         if (!_reading.compareAndSet(false, true)) return
-        val app = context.applicationContext
         viewModelScope.launch {
             try {
                 OnDeviceOrderScannerManager.extractTextFromBitmap(bitmap)
                     .onSuccess { raw ->
-                        val text = if (raw.isBlank()) raw else OnDeviceOrderScannerManager.extractStockLines(app, raw) ?: raw
-                        withContext(Dispatchers.Default) { open(text, currentInventory(), null, rawText = raw) }
+                        withContext(Dispatchers.Default) { open(raw, currentInventory(), null, rawText = raw) }
                     }
                     .onFailure { AppErrorManager.reportError(photoNotRead, UiText.Res(R.string.stock_in_scan_failed), it) }
             } finally {

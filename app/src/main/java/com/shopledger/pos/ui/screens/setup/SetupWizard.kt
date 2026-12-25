@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.setup
 
+import com.shopledger.pos.ui.theme.SegmentedChoice
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -156,6 +157,8 @@ fun SetupWizardHost(
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
     saving: Boolean = false,
+    /** First run only: bring back an existing shop from a backup file instead of answering the questions. */
+    onRestoreBackup: (() -> Unit)? = null,
 ) {
     var state by rememberSaveable(stateSaver = SetupStateSaver) {
         mutableStateOf(
@@ -172,6 +175,7 @@ fun SetupWizardHost(
         state = state.copy(language = language),
         saving = saving,
         modifier = modifier,
+        onRestoreBackup = onRestoreBackup,
         onEvent = { event ->
             when (event) {
                 is SetupEvent.LanguageSelected -> onLanguageSelected(event.language)
@@ -189,6 +193,7 @@ fun SetupWizard(
     onEvent: (SetupEvent) -> Unit,
     modifier: Modifier = Modifier,
     saving: Boolean = false,
+    onRestoreBackup: (() -> Unit)? = null,
 ) {
     val canGoBack = state.stepIndex > 0 || !state.firstRun
     // System back: step back; on the first step a re-run closes, a first run keeps the system default (leave the app).
@@ -237,10 +242,10 @@ fun SetupWizard(
             verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingM),
         ) {
             when (state.step) {
-                SetupStep.NAME -> NameStep(state, onEvent)
+                SetupStep.NAME -> NameStep(state, onEvent, onRestoreBackup.takeIf { !saving })
                 SetupStep.TYPE -> TypeStep(state, onEvent)
                 SetupStep.PIN -> PinStep(state, onEvent)
-                SetupStep.START -> StartStep()
+                SetupStep.START -> StartStep(onRestoreBackup.takeIf { !saving })
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS), modifier = Modifier.padding(top = ShopLedgerTokens.spacingM)) {
@@ -288,7 +293,14 @@ private fun StepTitle(title: String, hint: String) {
 }
 
 @Composable
-private fun NameStep(state: SetupState, onEvent: (SetupEvent) -> Unit) {
+private fun NameStep(state: SetupState, onEvent: (SetupEvent) -> Unit, onRestoreBackup: (() -> Unit)?) {
+    // Language comes first: everything below it should already be readable.
+    val languages = listOf(AppLanguage.ENGLISH, AppLanguage.HINDI)
+    SegmentedChoice(
+        options = listOf(stringResource(R.string.language_english), stringResource(R.string.language_hindi)),
+        selectedIndex = languages.indexOf(state.language),
+        onSelect = { if (languages[it] != state.language) onEvent(SetupEvent.LanguageSelected(languages[it])) },
+    )
     StepTitle(stringResource(R.string.setup_name_title), stringResource(R.string.setup_name_hint))
     OutlinedTextField(
         value = state.shopName,
@@ -298,28 +310,7 @@ private fun NameStep(state: SetupState, onEvent: (SetupEvent) -> Unit) {
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
         modifier = Modifier.fillMaxWidth(),
     )
-    Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.titleMedium)
-    Column(Modifier.selectableGroup()) {
-        listOf(
-            AppLanguage.ENGLISH to stringResource(R.string.language_english),
-            AppLanguage.HINDI to stringResource(R.string.language_hindi),
-        ).forEach { (lang, label) ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = ShopLedgerTokens.minTouch)
-                    .selectable(
-                        selected = lang == state.language,
-                        role = Role.RadioButton,
-                        onClick = { if (lang != state.language) onEvent(SetupEvent.LanguageSelected(lang)) },
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                RadioButton(selected = lang == state.language, onClick = null)
-                Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = ShopLedgerTokens.spacingM))
-            }
-        }
-    }
+    if (onRestoreBackup != null) RestoreButton(onRestoreBackup)
 }
 
 @Composable
@@ -389,11 +380,19 @@ private fun PinStep(state: SetupState, onEvent: (SetupEvent) -> Unit) {
 }
 
 @Composable
-private fun StartStep() {
+private fun StartStep(onRestoreBackup: (() -> Unit)?) {
     StepTitle(stringResource(R.string.setup_start_title), stringResource(R.string.setup_start_hint))
     Text(
         stringResource(R.string.setup_restore_hint),
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    if (onRestoreBackup != null) RestoreButton(onRestoreBackup)
+}
+
+@Composable
+private fun RestoreButton(onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.heightIn(min = ShopLedgerTokens.minTouch)) {
+        Text(stringResource(R.string.setup_restore_button), style = MaterialTheme.typography.labelLarge)
+    }
 }

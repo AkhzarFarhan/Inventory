@@ -3,6 +3,7 @@ package com.shopledger.pos.data.repository
 import com.shopledger.pos.R
 import android.content.Context
 import com.shopledger.pos.core.format.IndianCurrencyFormatter
+import com.shopledger.pos.core.nlp.ShopVertical
 import com.shopledger.pos.core.nlp.SmartItemMatcher
 import com.shopledger.pos.core.share.ReceiptLineItem
 import com.shopledger.pos.core.share.SaleReceiptData
@@ -441,41 +442,30 @@ class LpsRepository(
     }
 
     /** "Start empty": records the starter-catalog decision so sample items are never seeded later. */
-    suspend fun markStarterCatalogDone() = withContext(Dispatchers.IO) {
-        context.getSharedPreferences("lps_seed_prefs", Context.MODE_PRIVATE)
-            .edit().putBoolean("catalog_seeded_v1", true).commit()
+    suspend fun markStarterCatalogDone() = withContext(Dispatchers.IO) { markStarterCatalogDecided(context) }
+
+    /** Adds the practice items for [vertical] once, and only to a shop that has no items yet. */
+    suspend fun seedStarterCatalogIfEmpty(vertical: ShopVertical = SyncManager.getActiveVertical()) = withContext(Dispatchers.IO) {
+        if (seedPrefs(context).getBoolean(SEED_DONE_KEY, false)) return@withContext
+        if (inventoryDao.countItems() == 0) {
+            StarterCatalog.itemsFor(vertical).forEach { sample ->
+                catalog.createItem(sample.actionId, sample.name, sample.category, sample.variants, isDemo = true)
+            }
+        }
+        markStarterCatalogDecided(context)
     }
 
-    suspend fun seedStarterCatalogIfEmpty() = withContext(Dispatchers.IO) {
-        val prefs = context.getSharedPreferences("lps_seed_prefs", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("catalog_seeded_v1", false)) return@withContext
-        if (inventoryDao.countItems() > 0) {
-            prefs.edit().putBoolean("catalog_seeded_v1", true).commit()
-            return@withContext
+    /** Removes the practice items (see [StarterCatalog.isRemovableSample]). Bills made with them stay. Returns how many. */
+    suspend fun removeSampleItems(): Int = withContext(Dispatchers.IO) { catalog.removeSampleItems(newActionId()) }
+
+    companion object {
+        private const val SEED_PREFS = "lps_seed_prefs"
+        private const val SEED_DONE_KEY = "catalog_seeded_v1"
+
+        private fun seedPrefs(context: Context) = context.getSharedPreferences(SEED_PREFS, Context.MODE_PRIVATE)
+
+        fun markStarterCatalogDecided(context: Context) {
+            seedPrefs(context).edit().putBoolean(SEED_DONE_KEY, true).commit()
         }
-        fun spec(size: String, material: String, color: String, unit: String, cost: Long, sell: Long, stock: Long, low: Long) =
-            VariantSpec(
-                sizeLabel = size, materialLabel = material, colorFinishLabel = color, unit = unit,
-                purchasePricePaise = cost, sellingPricePaise = sell,
-                openingStockMilli = stock * 1000L, lowStockMilli = low * 1000L
-            )
-        // Fixed action ids make seeding idempotent even if the app is killed half-way.
-        catalog.createItem("seed-v1-hinge", "Butt Hinge (Kabza)", "Door & Window Fittings", listOf(
-            spec("4 inch (100mm)", "SS 304", "Silver / Chrome", "pcs", 4800L, 7500L, 40, 10),
-            spec("4 inch (100mm)", "SS 304", "Matt Black", "pcs", 6500L, 9500L, 18, 6),
-            spec("6 inch (150mm)", "Brass", "Antique Brass", "pcs", 14500L, 21000L, 12, 4)
-        ), isDemo = true)
-        catalog.createItem("seed-v1-screw", "Drywall Screw (Black)", "Fasteners & Screws", listOf(
-            spec("1.5 inch (38mm)", "MS (Iron)", "Black", "box", 13500L, 19000L, 15, 5),
-            spec("2 inch (50mm)", "MS (Iron)", "Black", "box", 16000L, 22500L, 4, 5)
-        ), isDemo = true)
-        catalog.createItem("seed-v1-bolt", "Tower Bolt (Chatkani)", "Door & Window Fittings", listOf(
-            spec("6 inch (150mm)", "SS", "Silver / Chrome", "pcs", 8200L, 12500L, 24, 6),
-            spec("8 inch (200mm)", "Aluminium", "Rose Gold", "pcs", 11000L, 16500L, 3, 5)
-        ), isDemo = true)
-        catalog.createItem("seed-v1-adhesive", "Wood Adhesive (Fevicol SH)", "Paints & Adhesives", listOf(
-            spec("1 kg", "", "White", "pkt", 23000L, 29000L, 10, 3)
-        ), isDemo = true)
-        prefs.edit().putBoolean("catalog_seeded_v1", true).commit()
     }
 }

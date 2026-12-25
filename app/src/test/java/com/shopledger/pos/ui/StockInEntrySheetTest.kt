@@ -58,7 +58,7 @@ class StockInEntrySheetTest {
 
     @Test fun lockedSellerModeAsksToUnlockInsteadOfScanning() {
         val c = show(unlocked = false)
-        compose.onNodeWithText("Unlock seller mode to scan a bill or list.").assertIsDisplayed()
+        compose.onNodeWithText("Only the owner can add stock. If a PIN is set, the app will ask for it.").assertIsDisplayed()
         click("Scan bill or list")
         assertEquals(1, c.unlock)
         click("Pick a photo")

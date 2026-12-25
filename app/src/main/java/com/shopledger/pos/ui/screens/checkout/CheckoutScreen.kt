@@ -1,5 +1,8 @@
 package com.shopledger.pos.ui.screens.checkout
 
+import com.shopledger.pos.ui.theme.FormAlertDialog
+import com.shopledger.pos.ui.components.ContactPickerIcon
+import com.shopledger.pos.core.voice.VoiceSearch
 import com.shopledger.pos.ui.text.variantLabel
 import android.content.Intent
 import android.speech.RecognizerIntent
@@ -34,7 +37,6 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -136,6 +138,7 @@ data class CheckoutState(
     val maxCarts: Int = MAX_OPEN_CARTS,
     val matchedPartyBalancePaise: Long? = null,
     val lastSoldPriceByVariant: Map<String, Long> = emptyMap(),
+    val voiceLanguage: String = "en-IN",
 ) {
     val subtotalPaise: Long get() = lines.sumOf { it.lineRevenuePaise }
     val appliedDiscountPaise: Long get() = discountPaise.coerceIn(0L, subtotalPaise)
@@ -147,6 +150,8 @@ sealed interface CheckoutEvent {
     data object Close : CheckoutEvent
     data class SearchChanged(val query: String) : CheckoutEvent
     data class CommitSearch(val query: String) : CheckoutEvent
+    /** A scanned code. One exact match goes straight into the bill; otherwise the shopkeeper is told what to do. */
+    data class BarcodeScanned(val code: String) : CheckoutEvent
     data class AddVariant(val itemId: String, val variantId: String) : CheckoutEvent
     data class SetQty(val variantId: String, val qty: Double) : CheckoutEvent
     data class SetPrice(val variantId: String, val pricePaise: Long) : CheckoutEvent
@@ -322,7 +327,7 @@ fun CheckoutScreen(
     }
 
     if (showRename) {
-        AlertDialog(
+        FormAlertDialog(
             onDismissRequest = { showRename = false },
             title = { Text(stringResource(R.string.cart_rename)) },
             text = {
@@ -458,7 +463,7 @@ private fun SearchBlock(state: CheckoutState, onEvent: (CheckoutEvent) -> Unit) 
             value = state.searchQuery,
             onValueChange = { onEvent(CheckoutEvent.SearchChanged(it)) },
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text(stringResource(R.string.checkout_search_hint)) },
+            placeholder = { Text(stringResource(R.string.checkout_search_hint), maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             trailingIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -471,17 +476,7 @@ private fun SearchBlock(state: CheckoutState, onEvent: (CheckoutEvent) -> Unit) 
                     IconButton(
                         onClick = {
                             runCatching {
-                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                    putExtra(
-                                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                                    )
-                                    putExtra(
-                                        RecognizerIntent.EXTRA_PROMPT,
-                                        context.getString(R.string.checkout_search_hint),
-                                    )
-                                }
-                                voiceLauncher.launch(intent)
+                                voiceLauncher.launch(VoiceSearch.intent(context.getString(R.string.checkout_search_hint), state.voiceLanguage))
                             }.onFailure {
                                 AppErrorManager.reportInfo(
                                     UiText.Res(R.string.voice_unavailable_title),
@@ -495,10 +490,7 @@ private fun SearchBlock(state: CheckoutState, onEvent: (CheckoutEvent) -> Unit) 
                         onClick = {
                             BarcodeScannerHelper.scanBarcode(
                                 context = context,
-                                onScanned = { scanned ->
-                                    onEvent(CheckoutEvent.SearchChanged(scanned))
-                                    onEvent(CheckoutEvent.CommitSearch(scanned))
-                                },
+                                onScanned = { scanned -> onEvent(CheckoutEvent.BarcodeScanned(scanned)) },
                                 onError = { err ->
                                     AppErrorManager.reportError(UiText.Res(R.string.error_barcode_scanner_failed), UiText.Res(R.string.err_scanner_detail), err)
                                 },
@@ -718,7 +710,7 @@ private fun QuantityDialog(unit: String, initial: Double, onConfirm: (Double) ->
     var text by remember { mutableStateOf(IndianCurrencyFormatter.formatQuantity(initial)) }
     val parsed = text.toBigDecimalOrNull()?.toDouble()
     val valid = parsed != null && parsed > 0.0
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.checkout_qty_dialog_title, unit)) },
         text = {
@@ -781,6 +773,12 @@ private fun CustomerBlock(state: CheckoutState, onEvent: (CheckoutEvent) -> Unit
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+            trailingIcon = {
+                ContactPickerIcon { contact ->
+                    onEvent(CheckoutEvent.BuyerPhoneChanged(contact.phone))
+                    if (state.buyerName.isBlank()) onEvent(CheckoutEvent.BuyerNameChanged(contact.name))
+                }
+            },
             modifier = Modifier.fillMaxWidth(),
             shape = MaterialTheme.shapes.medium,
         )
@@ -1029,7 +1027,7 @@ private fun TargetTotalDialog(
 ) {
     var paise by remember { mutableStateOf<Long?>(initialTotalPaise) }
     val valid = paise != null && paise in 0L..subtotalPaise
-    AlertDialog(
+    FormAlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.checkout_round_dialog_title)) },
         text = {

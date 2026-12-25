@@ -1,4 +1,4 @@
-name: Build & Publish LPS Hardware Release
+name: Test & Release ShopLedger
 
 on:
   push:
@@ -6,181 +6,147 @@ on:
       - main
     tags:
       - 'v*'
+  pull_request:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Version Name (e.g. 1.0.1)'
-        required: true
-        default: '1.0.1'
-      release_notes:
-        description: 'Release Notes (optional)'
+        description: 'Version name (e.g. 1.1.0). Leave empty for 1.0.<build number>.'
         required: false
-        default: 'LPS Hardware Inventory OTA update with speed improvements and bug fixes.'
+        default: ''
+      release_notes:
+        description: 'What is new, in plain words for shopkeepers (shown in the app)'
+        required: false
+        default: ''
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  build-and-release:
+  test:
     runs-on: ubuntu-latest
-    env:
-      ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: 'true'
-
     steps:
-      - name: Checkout Code
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: 'temurin'
           java-version: '21'
-
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Unit tests
+        run: ./gradlew testDirectDebugUnitTest --console=plain
+      - name: Test report
+        if: failure()
+        uses: actions/upload-artifact@v4
         with:
-          cache-read-only: false
-          gradle-home-cache-cleanup: true
+          name: test-report
+          path: app/build/reports/tests/
+      # Shrinking (R8) problems only show up in release builds. Unsigned on purpose: this never leaves CI.
+      - name: Release build compiles
+        run: ./gradlew assembleDirectRelease --console=plain
 
-      - name: Grant Execute Permission for Gradlew
-        run: chmod +x ./gradlew
+  release:
+    needs: test
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      # Signing: see docs/LAUNCH_PLAN.md for how to create the key and these secrets.
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      RELEASES_PAT: ${{ secrets.RELEASES_PAT }}
+      SUPPORT_WHATSAPP: ${{ vars.SUPPORT_WHATSAPP }}
+      INPUT_VERSION: ${{ github.event.inputs.version_name }}
+      INPUT_NOTES: ${{ github.event.inputs.release_notes }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Clean Invalid Local Properties
+      # Without the private key nothing is published. Never fall back to the debug key: it is public, so anyone could
+      # make an "update" that Android would accept.
+      - name: Restore signing key
         run: |
-          # Ensure no machine-specific Windows paths exist in gradle.properties
-          sed -i '/org.gradle.java.home/d' gradle.properties || true
+          if [ -z "$RELEASE_KEYSTORE_BASE64" ]; then
+            echo "::warning title=Nothing published::The secret RELEASE_KEYSTORE_BASE64 is not set. See docs/LAUNCH_PLAN.md."
+            exit 0
+          fi
+          echo "$RELEASE_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "RELEASE_KEYSTORE_PATH=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "CAN_RELEASE=true" >> "$GITHUB_ENV"
+          if [ -n "$RELEASES_PAT" ]; then echo "HAS_RELEASES_PAT=true" >> "$GITHUB_ENV"; fi
 
-      - name: Determine Version Name & Code
-        id: versioning
+      - uses: actions/setup-java@v4
+        if: env.CAN_RELEASE == 'true'
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        if: env.CAN_RELEASE == 'true'
+
+      - name: Version
+        if: env.CAN_RELEASE == 'true'
         run: |
-          # Calculate strictly increasing version code based on total git commits
+          # The commit count only ever goes up, which Android and the Play Store require.
           VERSION_CODE=$(git rev-list --count HEAD)
-          echo "VERSION_CODE=$VERSION_CODE" >> $GITHUB_ENV
-          echo "VERSION_CODE: $VERSION_CODE"
+          if [ -n "$INPUT_VERSION" ]; then VERSION_NAME="${INPUT_VERSION#v}"
+          elif [ "$GITHUB_REF_TYPE" = "tag" ]; then VERSION_NAME="${GITHUB_REF_NAME#v}"
+          else VERSION_NAME="1.0.$VERSION_CODE"; fi
+          if ! [[ "$VERSION_NAME" =~ ^[0-9]+(\.[0-9]+){1,3}$ ]]; then echo "::error::Bad version name"; exit 1; fi
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
 
-          # Determine version name
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            VERSION_NAME="${{ github.event.inputs.version_name }}"
-          elif [[ "${{ github.ref }}" =~ refs/tags/v.* ]]; then
-            VERSION_NAME="${GITHUB_REF_NAME#v}"
-          else
-            VERSION_NAME="1.0.${VERSION_CODE}"
-          fi
-          echo "VERSION_NAME=$VERSION_NAME" >> $GITHUB_ENV
-          echo "TAG_NAME=v$VERSION_NAME" >> $GITHUB_ENV
-          echo "INVENTORY_TAG=inventory-v$VERSION_NAME" >> $GITHUB_ENV
-          echo "VERSION_NAME: $VERSION_NAME"
+      - name: Build signed APK and Play bundle
+        if: env.CAN_RELEASE == 'true'
+        run: >
+          ./gradlew assembleDirectRelease bundlePlayRelease --console=plain
+          -PversionCode=${{ env.VERSION_CODE }} -PversionName=${{ env.VERSION_NAME }}
 
-      - name: Setup Google Services Configuration
+      - name: Check signature and collect files
+        if: env.CAN_RELEASE == 'true'
         run: |
-          if [ -n "${{ secrets.GOOGLE_SERVICES_JSON }}" ]; then
-            echo "Injecting google-services.json from GitHub Secrets..."
-            echo "${{ secrets.GOOGLE_SERVICES_JSON }}" > app/google-services.json
-          elif [ -f "app/google-services.json" ]; then
-            echo "Using committed app/google-services.json"
-          fi
+          APK=app/build/outputs/apk/direct/release/app-direct-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | tee certs.txt
+          if grep -q "CN=Android Debug" certs.txt; then echo "::error::Signed with the debug key"; exit 1; fi
+          mkdir -p out keep
+          cp "$APK" out/ShopLedgerPOS.apk
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab keep/
+          cp app/build/outputs/mapping/directRelease/mapping.txt keep/mapping-direct.txt
+          cp app/build/outputs/mapping/playRelease/mapping.txt keep/mapping-play.txt
+          # Read by the app's own update check.
+          jq -n --argjson code "$VERSION_CODE" --arg name "$VERSION_NAME" --arg notes "$INPUT_NOTES" \
+            --argjson size "$(stat -c %s out/ShopLedgerPOS.apk)" \
+            '{versionCode: $code, versionName: $name, notes: $notes, apkSize: $size}' > out/inventory-version.json
 
-      - name: Restore Signing Keystore
-        run: |
-          mkdir -p ~/.android
-          if [ -n "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" ]; then
-            echo "Restoring debug.keystore from GitHub Secrets..."
-            echo "${{ secrets.DEBUG_KEYSTORE_BASE64 }}" | base64 --decode > debug.keystore
-            cp debug.keystore ~/.android/debug.keystore
-          elif [ -f "debug.keystore" ]; then
-            echo "Using committed debug.keystore in repository root"
-            cp debug.keystore ~/.android/debug.keystore
-          fi
+      # For the Play Console upload, and for reading problem reports from this version.
+      - uses: actions/upload-artifact@v4
+        if: env.CAN_RELEASE == 'true'
+        with:
+          name: play-bundle-and-mapping-${{ env.VERSION_NAME }}
+          path: keep/
+          retention-days: 90
 
-      - name: Run Unit Tests
-        run: ./gradlew testDebugUnitTest --console=plain
-
-      - name: Fast Build Debug APK
-        run: |
-          ./gradlew assembleDebug -PversionCode=${{ env.VERSION_CODE }} -PversionName=${{ env.VERSION_NAME }} --parallel --build-cache
-
-      - name: Prepare Release Artifacts
-        run: |
-          mkdir -p release-artifacts
-          cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/ShopLedgerPOS.apk
-          cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/ShopLedgerPOS-${{ env.TAG_NAME }}.apk
-          cp app/build/outputs/apk/debug/app-debug.apk release-artifacts/LPSHardware.apk
-          
-          # Create inventory-version.json metadata for direct in-app parsing
-          cat <<EOF > release-artifacts/inventory-version.json
-          {
-            "versionCode": ${{ env.VERSION_CODE }},
-            "versionName": "${{ env.VERSION_NAME }}",
-            "appName": "ShopLedger POS"
-          }
-          EOF
-
-      - name: Check for Public Releases PAT
-        run: |
-          if [ -n "${{ secrets.RELEASES_PAT }}" ]; then
-            echo "HAS_RELEASES_PAT=true" >> $GITHUB_ENV
-            echo "RELEASES_PAT is configured."
-          else
-            echo "HAS_RELEASES_PAT=false" >> $GITHUB_ENV
-            echo "RELEASES_PAT is not set. Will release to Inventory repository only."
-          fi
-
-      - name: Publish GitHub Release (Inventory Repo)
+      - name: Publish to this repository
+        if: env.CAN_RELEASE == 'true'
         uses: softprops/action-gh-release@v3
         with:
-          tag_name: ${{ env.TAG_NAME }}
-          name: "ShopLedger POS ${{ env.TAG_NAME }}"
-          body: ${{ github.event.inputs.release_notes || 'Over-The-Air update for ShopLedger POS.' }}
-          files: |
-            release-artifacts/ShopLedgerPOS.apk
-            release-artifacts/ShopLedgerPOS-${{ env.TAG_NAME }}.apk
-            release-artifacts/LPSHardware.apk
-            release-artifacts/inventory-version.json
-          draft: false
-          prerelease: false
+          tag_name: v${{ env.VERSION_NAME }}
+          name: ShopLedger ${{ env.VERSION_NAME }}
+          body: ${{ github.event.inputs.release_notes }}
+          files: out/*
           generate_release_notes: true
-          preserve_order: true
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
-      # Publish to AkhzarFarhan/ubiverse-releases repository with prerelease: true
-      # CRITICAL: Setting prerelease=true ensures GitHub's /releases/latest endpoint
-      # ignores this release, preventing any interference with Ubiverse's OTA release pipeline!
-      - name: Publish to ubiverse-releases (Tagged Version)
-        if: env.HAS_RELEASES_PAT == 'true'
-        uses: softprops/action-gh-release@v3
-        with:
-          repository: AkhzarFarhan/ubiverse-releases
-          token: ${{ secrets.RELEASES_PAT }}
-          tag_name: ${{ env.INVENTORY_TAG }}
-          name: "ShopLedger POS ${{ env.TAG_NAME }}"
-          body: ${{ github.event.inputs.release_notes || 'Over-The-Air update for ShopLedger POS.' }}
-          files: |
-            release-artifacts/ShopLedgerPOS.apk
-            release-artifacts/ShopLedgerPOS-${{ env.TAG_NAME }}.apk
-            release-artifacts/LPSHardware.apk
-            release-artifacts/inventory-version.json
-          draft: false
-          prerelease: true
-          generate_release_notes: false
-          preserve_order: true
-
-      - name: Update ubiverse-releases (inventory-latest Tag)
-        if: env.HAS_RELEASES_PAT == 'true'
+      # prerelease: true keeps ubiverse-releases' "latest" pointing at Ubiverse, so its updates are not disturbed.
+      - name: Publish to ubiverse-releases (inventory-latest)
+        if: env.CAN_RELEASE == 'true' && env.HAS_RELEASES_PAT == 'true'
         uses: softprops/action-gh-release@v3
         with:
           repository: AkhzarFarhan/ubiverse-releases
           token: ${{ secrets.RELEASES_PAT }}
           tag_name: inventory-latest
-          name: "ShopLedger POS (Latest OTA)"
-          body: ${{ github.event.inputs.release_notes || 'Latest Over-The-Air release for ShopLedger POS.' }}
-          files: |
-            release-artifacts/ShopLedgerPOS.apk
-            release-artifacts/LPSHardware.apk
-            release-artifacts/inventory-version.json
-          draft: false
+          name: ShopLedger (latest)
+          body: ${{ github.event.inputs.release_notes }}
+          files: out/*
           prerelease: true
-          generate_release_notes: false
-          preserve_order: true

@@ -703,11 +703,9 @@ class LpsHardwareDomainTest {
         val result = OnDeviceOrderScannerManager.parseOrderListToCart(
             rawText = scannedOrderText,
             inventory = listOf(whiteCement, buttHinge, fevicol),
-            context = null,
             vertical = ShopVertical.HARDWARE
         )
 
-        assertFalse(result.usedOnDeviceLlm)
         assertTrue(result.unmatchedLines.isEmpty())
         assertEquals(3, result.matchedCartLines.size)
 

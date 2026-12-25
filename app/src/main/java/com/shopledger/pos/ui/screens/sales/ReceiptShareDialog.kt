@@ -1,5 +1,6 @@
 package com.shopledger.pos.ui.screens.sales
 
+import com.shopledger.pos.ui.theme.FormDialog
 import android.app.Activity
 import com.shopledger.pos.ui.text.variantLabel
 import androidx.compose.foundation.BorderStroke
@@ -17,7 +18,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -30,7 +30,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,8 +49,6 @@ import com.shopledger.pos.R
 import com.shopledger.pos.core.error.AppErrorManager
 import com.shopledger.pos.core.error.FloatingAppMessageHost
 import com.shopledger.pos.core.format.IndianCurrencyFormatter
-import com.shopledger.pos.core.print.PrinterProblem
-import com.shopledger.pos.core.print.ThermalPrinterManager
 import com.shopledger.pos.core.share.ReceiptShareManager
 import com.shopledger.pos.core.share.SaleReceiptData
 import com.shopledger.pos.core.sync.SyncManager
@@ -59,7 +56,6 @@ import com.shopledger.pos.ui.text.UiText
 import com.shopledger.pos.ui.theme.PrimaryActionButton
 import com.shopledger.pos.ui.theme.SecondaryActionButton
 import com.shopledger.pos.ui.theme.ShopLedgerTokens
-import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -74,7 +70,6 @@ fun ReceiptShareDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val coroutineScope = rememberCoroutineScope()
 
     var buyerPhoneInput by remember(receipt) { mutableStateOf(receipt.buyerPhone) }
     var buyerNameInput by remember(receipt) { mutableStateOf(receipt.buyerName) }
@@ -88,13 +83,14 @@ fun ReceiptShareDialog(
             receipt.sellerWhatsAppPhone.ifBlank { SyncManager.getSellerWhatsAppNumber(context) }
         )
     }
+    val askShopName = remember(receipt) { sellerNameInput.isBlank() }
+    val askShopWhatsApp = remember(receipt) { sellerWhatsAppInput.isBlank() }
     val activeUpiId = remember(receipt) {
         receipt.upiId.ifBlank { SyncManager.getUpiId(context) }
     }
     val activeGstin = remember(receipt) {
         receipt.gstin.ifBlank { SyncManager.getGstin(context) }
     }
-    var isPrinting by remember { mutableStateOf(false) }
 
     val qrAmountPaise = if (receipt.balanceDuePaise > 0L) receipt.balanceDuePaise else receipt.grandTotalPaise
     val canShowQr = !receipt.isEstimate && activeUpiId.isNotBlank() && qrAmountPaise > 0L
@@ -119,20 +115,24 @@ fun ReceiptShareDialog(
     val bannerBgColor = if (receipt.isEstimate) scheme.tertiary else scheme.primary
     val bannerTextColor = if (receipt.isEstimate) scheme.onTertiary else scheme.onPrimary
 
-    Dialog(onDismissRequest = onDismiss) {
+    FormDialog(onDismissRequest = onDismiss) {
         Surface(
             shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.background,
             modifier = Modifier.fillMaxWidth()
         ) {
+            // Messages on top and the buttons below never scroll away: "printer is off" must be seen, and at a busy counter
+            // the next step may not hide under the form.
+            Column(Modifier.fillMaxWidth()) {
+            FloatingAppMessageHost()
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(ShopLedgerTokens.spacingL),
                 verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingM)
             ) {
-                FloatingAppMessageHost()
                 if (canShowQr) {
                     val qrTitle = stringResource(
                         R.string.receipt_counter_qr_title,
@@ -237,10 +237,8 @@ fun ReceiptShareDialog(
                                 .padding(ShopLedgerTokens.spacingL),
                             verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
+                            // Number and date below each other: side by side they do not fit on a small phone.
+                            Column {
                                 Text(
                                     text = stringResource(
                                         if (receipt.isEstimate) R.string.receipt_doc_estimate else R.string.receipt_doc_receipt,
@@ -436,55 +434,66 @@ fun ReceiptShareDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
-                    value = sellerNameInput,
-                    onValueChange = {
-                        sellerNameInput = it
-                        SyncManager.saveSellerName(context, it)
-                    },
-                    label = { Text(stringResource(R.string.receipt_field_seller_name)) },
-                    placeholder = { Text(stringResource(R.string.receipt_field_seller_name_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                OutlinedTextField(
-                    value = sellerWhatsAppInput,
-                    onValueChange = {
-                        sellerWhatsAppInput = it
-                        SyncManager.saveSellerWhatsAppNumber(context, it)
-                    },
-                    label = { Text(stringResource(R.string.receipt_field_seller_whatsapp)) },
-                    placeholder = { Text(stringResource(R.string.receipt_field_seller_whatsapp_hint)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                fun buildUpdatedReceipt(): SaleReceiptData {
-                    SyncManager.saveSellerName(context, sellerNameInput)
-                    SyncManager.saveSellerWhatsAppNumber(context, sellerWhatsAppInput)
-                    return receipt.copy(
-                        buyerName = buyerNameInput.trim(),
-                        buyerPhone = buyerPhoneInput.trim(),
-                        sellerName = sellerNameInput.trim(),
-                        sellerWhatsAppPhone = sellerWhatsAppInput.trim(),
-                        upiId = activeUpiId,
-                        gstin = activeGstin
+                // Set once in setup or More; asked here only while still empty.
+                if (askShopName) {
+                    OutlinedTextField(
+                        value = sellerNameInput,
+                        onValueChange = {
+                            sellerNameInput = it
+                            SyncManager.saveSellerName(context, it)
+                        },
+                        label = { Text(stringResource(R.string.receipt_field_seller_name)) },
+                        placeholder = { Text(stringResource(R.string.receipt_field_seller_name_hint)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
+                if (askShopWhatsApp) {
+                    OutlinedTextField(
+                        value = sellerWhatsAppInput,
+                        onValueChange = {
+                            sellerWhatsAppInput = it
+                            SyncManager.saveSellerWhatsAppNumber(context, it)
+                        },
+                        label = { Text(stringResource(R.string.receipt_field_seller_whatsapp)) },
+                        placeholder = { Text(stringResource(R.string.receipt_field_seller_whatsapp_hint)) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone, imeAction = ImeAction.Done),
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            fun buildUpdatedReceipt(): SaleReceiptData {
+                SyncManager.saveSellerName(context, sellerNameInput)
+                SyncManager.saveSellerWhatsAppNumber(context, sellerWhatsAppInput)
+                return receipt.copy(
+                    buyerName = buyerNameInput.trim(),
+                    buyerPhone = buyerPhoneInput.trim(),
+                    sellerName = sellerNameInput.trim(),
+                    sellerWhatsAppPhone = sellerWhatsAppInput.trim(),
+                    upiId = activeUpiId,
+                    gstin = activeGstin
+                )
+            }
+
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = ShopLedgerTokens.spacingL, vertical = ShopLedgerTokens.spacingM),
+                verticalArrangement = Arrangement.spacedBy(ShopLedgerTokens.spacingS),
+            ) {
                 PrimaryActionButton(
                     text = if (buyerPhoneInput.isNotBlank()) {
                         stringResource(
-                            if (docIsEstimate) R.string.receipt_send_estimate_to else R.string.receipt_send_receipt_to,
+                            if (receipt.isEstimate) R.string.receipt_send_estimate_to else R.string.receipt_send_receipt_to,
                             buyerPhoneInput.trim()
                         )
                     } else {
-                        stringResource(if (docIsEstimate) R.string.receipt_share_estimate else R.string.receipt_share_receipt)
+                        stringResource(if (receipt.isEstimate) R.string.receipt_share_estimate else R.string.receipt_share_receipt)
                     },
                     icon = Icons.Default.Share,
                     onClick = {
@@ -500,37 +509,14 @@ fun ReceiptShareDialog(
                         }
                     },
                 )
-
-                // 58mm Bluetooth ESC/POS thermal print button
-                SecondaryActionButton(
-                    text = stringResource(if (isPrinting) R.string.receipt_printing else R.string.receipt_print),
-                    icon = Icons.Default.Print,
-                    onClick = {
-                        if (isPrinting) return@SecondaryActionButton
-                        isPrinting = true
-                        val updated = buildUpdatedReceipt()
-                        coroutineScope.launch {
-                            val result = ThermalPrinterManager.printReceiptViaBluetooth(context, updated, 58)
-                            isPrinting = false
-                            result.onSuccess { printerName ->
-                                AppErrorManager.reportSuccess(UiText.Res(R.string.msg_print_sent_title), UiText.Res(R.string.msg_print_sent, listOf(printerName)))
-                            }.onFailure { err ->
-                                AppErrorManager.reportError(
-                                    UiText.Res(R.string.err_print_title),
-                                    (err as? PrinterProblem)?.let { UiText.Res(it.userMessage) } ?: UiText.Res(R.string.err_print_detail),
-                                    err
-                                )
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                SecondaryActionButton(
-                    text = stringResource(R.string.action_done),
-                    onClick = onDismiss,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                PrintReceiptControls(buildReceipt = { buildUpdatedReceipt() }) {
+                    SecondaryActionButton(
+                        text = stringResource(R.string.action_done),
+                        onClick = onDismiss,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
             }
         }
     }

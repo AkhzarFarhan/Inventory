@@ -13,6 +13,7 @@ import com.shopledger.pos.core.cart.CartDraftStore
 import com.shopledger.pos.core.error.AppErrorManager
 import com.shopledger.pos.core.nlp.DuplicateCheckResult
 import com.shopledger.pos.core.sync.SyncManager
+import com.shopledger.pos.core.nlp.ShopVertical
 import com.shopledger.pos.core.nlp.SmartItemMatcher
 import com.shopledger.pos.core.share.ReceiptLineItem
 import com.shopledger.pos.core.share.SaleReceiptData
@@ -30,6 +31,7 @@ import com.shopledger.pos.data.local.entity.SearchHistoryEntity
 import com.shopledger.pos.data.model.CartLineItem
 import com.shopledger.pos.data.model.InventoryItemWithVariants
 import com.shopledger.pos.data.repository.LpsRepository
+import com.shopledger.pos.data.repository.StarterCatalog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
@@ -261,12 +263,16 @@ class MainViewModel(
      * anywhere in between, the stored flag is still false, so the next launch shows the wizard again and nothing is
      * seeded twice. Failures are reported through the app message banner and re-enable the buttons.
      */
-    fun finishSetup(sampleData: Boolean, applySettings: () -> Unit) {
+    fun finishSetup(
+        sampleData: Boolean,
+        vertical: ShopVertical = SyncManager.getActiveVertical(),
+        applySettings: () -> Unit,
+    ) {
         if (_setupSaving.value) return
         _setupSaving.value = true
         viewModelScope.launch(AppErrorManager.exceptionHandler(UiText.Res(R.string.err_setup_title))) {
             try {
-                if (sampleData) repository.seedStarterCatalogIfEmpty() else repository.markStarterCatalogDone()
+                if (sampleData) repository.seedStarterCatalogIfEmpty(vertical) else repository.markStarterCatalogDone()
                 applySettings()
             } catch (t: Throwable) {
                 AppErrorManager.reportError(UiText.Res(R.string.err_setup_title), t)
@@ -484,6 +490,22 @@ class MainViewModel(
     fun deleteItemOrVariant(itemId: String, variantId: String?, totalVariantsCount: Int) {
         launchSafe(R.string.err_item_not_deleted_title) {
             repository.deleteItemOrVariant(itemId, variantId, totalVariantsCount)
+        }
+    }
+
+    /** Removes the practice items, and takes them out of any open cart so a later sale cannot fail on a removed item. */
+    fun removeSampleItems() {
+        launchSafe(R.string.err_samples_title) {
+            val sampleIds = allInventoryState.value.map { it.item }.filter(StarterCatalog::isRemovableSample).map { it.id }.toSet()
+            val removed = repository.removeSampleItems()
+            _carts.value = _carts.value.map { cart ->
+                if (cart.items.none { it.itemId in sampleIds }) cart
+                else cart.copy(items = cart.items.filterNot { it.itemId in sampleIds })
+            }
+            AppErrorManager.reportSuccess(
+                UiText.Res(R.string.samples_removed_title),
+                UiText.Res(R.string.samples_removed, listOf(removed)),
+            )
         }
     }
 

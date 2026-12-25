@@ -1,5 +1,9 @@
 package com.shopledger.pos.ui.screens.checkout
 
+import com.shopledger.pos.data.model.InventoryItemWithVariants
+import com.shopledger.pos.data.local.entity.ItemVariantEntity
+import com.shopledger.pos.data.local.entity.InventoryItemEntity
+import com.shopledger.pos.core.voice.VoiceSearch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -146,6 +150,7 @@ fun CheckoutRoute(
         maxCarts = MAX_OPEN_CARTS,
         matchedPartyBalancePaise = matchedParty?.currentBalancePaise?.takeIf { it > 0L },
         lastSoldPriceByVariant = lastSoldPriceByVariant,
+        voiceLanguage = remember(allInventory) { VoiceSearch.languageFor(allInventory.map { it.item.displayName }) },
     )
 
     CheckoutScreen(
@@ -156,6 +161,23 @@ fun CheckoutRoute(
                 CheckoutEvent.Close -> onClose()
                 is CheckoutEvent.SearchChanged -> query = event.query
                 is CheckoutEvent.CommitSearch -> viewModel.commitSearchToHistory(event.query)
+                is CheckoutEvent.BarcodeScanned -> {
+                    val code = event.code.trim()
+                    val match = findByBarcode(allInventory, code)
+                    if (match != null) {
+                        val (item, variant) = match
+                        viewModel.addOrUpdateCartItem(item, variant, 1.0)
+                        HapticHelper.successPulse(appContext)
+                        query = ""
+                    } else {
+                        // Leave the code in the search box: a shop may keep it in the item name or as part of a longer code.
+                        query = code
+                        AppErrorManager.reportWarning(
+                            UiText.Res(R.string.barcode_unknown_title),
+                            UiText.Res(R.string.barcode_unknown_detail, listOf(code)),
+                        )
+                    }
+                }
                 is CheckoutEvent.AddVariant -> {
                     allInventory.firstOrNull { it.item.id == event.itemId }?.let { group ->
                         group.variants.firstOrNull { it.id == event.variantId }?.let { variant ->
@@ -245,6 +267,18 @@ internal fun mapCheckoutSale(
     val net = (subtotalPaise - discount).coerceAtLeast(0L)
     val paid = if (mode == PayMode.CREDIT) (paidNowPaise ?: 0L).coerceIn(0L, net) else null
     return CheckoutSaleArgs(mode.wire, discount, paid)
+}
+
+/** The one item with exactly this barcode, or null when there is none or several (then the shopkeeper must choose). */
+internal fun findByBarcode(
+    inventory: List<InventoryItemWithVariants>,
+    code: String,
+): Pair<InventoryItemEntity, ItemVariantEntity>? {
+    if (code.isBlank()) return null
+    return inventory
+        .flatMap { group -> group.variants.map { group.item to it } }
+        .filter { (_, variant) -> variant.barcode.trim().equals(code, ignoreCase = true) }
+        .singleOrNull()
 }
 
 private const val MAX_HITS = 12

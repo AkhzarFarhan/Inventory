@@ -11,7 +11,7 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$tmp"
 Push-Location $root
 try {
-    & .\gradlew.bat ":app:testDebugUnitTest" --console=plain @GradleArgs
+    & .\gradlew.bat ":app:testDirectDebugUnitTest" --console=plain @GradleArgs
     exit $LASTEXITCODE
 } finally {
     Pop-Location

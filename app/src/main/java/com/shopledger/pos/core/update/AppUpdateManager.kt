@@ -2,12 +2,14 @@ package com.shopledger.pos.core.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
+import com.shopledger.pos.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,10 +17,11 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 
 sealed interface UpdateStatus {
@@ -36,20 +39,29 @@ sealed interface UpdateStatus {
     ) : UpdateStatus
     data class Downloading(val progress: Float, val bytesDownloaded: Long, val totalBytes: Long) : UpdateStatus
     data class ReadyToInstall(val apkFile: File) : UpdateStatus
+    /** The new version is signed with another key, so Android will not install it over this one. */
+    data class NeedsReinstall(val downloadUrl: String) : UpdateStatus
     data class Error(val message: String) : UpdateStatus
 }
 
+/** Self-update for the version given out as a file. The Play Store build has none of this ([BuildConfig.SELF_UPDATE]). */
 object AppUpdateManager {
-    const val GITHUB_OWNER = "AkhzarFarhan"
-    const val GITHUB_REPO = "ubiverse-releases"
-    const val INVENTORY_REPO = "Inventory"
+    private const val GITHUB = "https://github.com/AkhzarFarhan"
+    private const val VERSION_FILE = "inventory-version.json"
+    private const val APK_FILE = "ShopLedgerPOS.apk"
 
-    // Primary: Dedicated inventory release tag on ubiverse-releases (marked prerelease:true so Ubiverse ignores it)
-    const val INVENTORY_TAG_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases/tags/inventory-latest"
-    // Secondary fallback: list of all releases on ubiverse-releases
-    const val RELEASES_LIST_URL = "https://api.github.com/repos/$GITHUB_OWNER/$GITHUB_REPO/releases"
-    // Tertiary fallback: direct Inventory repository releases
-    const val INVENTORY_REPO_LATEST_URL = "https://api.github.com/repos/$GITHUB_OWNER/$INVENTORY_REPO/releases/latest"
+    /**
+     * Folders holding [VERSION_FILE] and [APK_FILE], tried in order. These are plain download links on purpose: the GitHub
+     * API allows only 60 calls an hour per internet address, and on Indian mobile networks many shops share one address.
+     */
+    private val RELEASE_FOLDERS = listOf(
+        "$GITHUB/ubiverse-releases/releases/download/inventory-latest",
+        "$GITHUB/Inventory/releases/latest/download",
+    )
+
+    private const val PREFS = "shopledger_update_prefs"
+    private const val KEY_LAST_CHECK = "last_check"
+    private const val USER_AGENT = "ShopLedger-POS-Android"
 
     private val _status = MutableStateFlow<UpdateStatus>(UpdateStatus.Idle)
     val status: StateFlow<UpdateStatus> = _status.asStateFlow()
@@ -113,108 +125,57 @@ object AppUpdateManager {
         return false
     }
 
-    /**
-     * Checks GitHub Releases for a new version of LPS Hardware.
-     * Searches `ubiverse-releases` for `inventory-latest` or tags starting with `inventory-`.
-     */
+    /** Looks for a newer version. Without internet the result is [UpdateStatus.Error], never "up to date". */
     suspend fun checkForUpdates(context: Context): UpdateStatus = withContext(Dispatchers.IO) {
         _status.value = UpdateStatus.Checking
         val (currentVersion, currentCode) = getCurrentVersionInfo(context)
-
-        try {
-            var releaseJson: JSONObject? = fetchReleaseJson(INVENTORY_TAG_URL)
-
-            if (releaseJson == null) {
-                releaseJson = fetchMatchingReleaseFromList(RELEASES_LIST_URL)
-            }
-
-            if (releaseJson == null) {
-                releaseJson = fetchReleaseJson(INVENTORY_REPO_LATEST_URL)
-            }
-
-            if (releaseJson == null) {
-                val upToDate = UpdateStatus.UpToDate(currentVersion, currentCode)
-                _status.value = upToDate
-                return@withContext upToDate
-            }
-
-            val tagName = releaseJson.optString("tag_name", "")
-            val releaseNotes = releaseJson.optString("body", "Bug fixes and performance improvements.").trim()
-            val assetsArray = releaseJson.optJSONArray("assets") ?: JSONArray()
-
-            // 1. Locate APK asset
-            var apkDownloadUrl = ""
-            var apkSize = 0L
-            var versionJsonUrl = ""
-
-            for (i in 0 until assetsArray.length()) {
-                val asset = assetsArray.getJSONObject(i)
-                val assetName = asset.optString("name", "")
-                if (assetName.endsWith(".apk", ignoreCase = true)) {
-                    if (assetName.contains("ShopLedger", ignoreCase = true) ||
-                        assetName.contains("LPS", ignoreCase = true) ||
-                        apkDownloadUrl.isEmpty()
-                    ) {
-                        apkDownloadUrl = asset.optString("browser_download_url", "")
-                        apkSize = asset.optLong("size", 0L)
-                    }
-                } else if (assetName.equals("inventory-version.json", ignoreCase = true) ||
-                    assetName.equals("version.json", ignoreCase = true)
-                ) {
-                    versionJsonUrl = asset.optString("browser_download_url", "")
-                }
-            }
-
-            if (apkDownloadUrl.isEmpty()) {
-                val upToDate = UpdateStatus.UpToDate(currentVersion, currentCode)
-                _status.value = upToDate
-                return@withContext upToDate
-            }
-
-            // 2. Read remote versionCode from metadata JSON if available
-            var remoteVersionCode: Long? = null
-            if (versionJsonUrl.isNotEmpty()) {
-                try {
-                    val req = Request.Builder().url(versionJsonUrl).get().build()
-                    httpClient.newCall(req).execute().use { resp ->
-                        if (resp.isSuccessful) {
-                            val body = resp.body?.string().orEmpty()
-                            val meta = JSONObject(body)
-                            remoteVersionCode = meta.optLong("versionCode", 0L).takeIf { it > 0 }
-                        }
-                    }
-                } catch (_: Exception) {
-                }
-            }
-
-            val isNewer = isNewerVersion(
-                currentVersionName = currentVersion,
-                currentVersionCode = currentCode,
-                remoteTag = tagName,
-                remoteVersionCode = remoteVersionCode
-            )
-
-            val newStatus = if (isNewer) {
+        val result = try {
+            val remote = RELEASE_FOLDERS.firstNotNullOfOrNull(::fetchRemoteVersion)
+            if (remote != null && isNewerVersion(currentVersion, currentCode, remote.name, remote.code)) {
                 UpdateStatus.UpdateAvailable(
-                    latestVersion = tagName.removePrefix("inventory-").removePrefix("v"),
-                    latestCode = remoteVersionCode ?: 0L,
+                    latestVersion = remote.name.removePrefix("v"),
+                    latestCode = remote.code,
                     currentVersion = currentVersion,
                     currentCode = currentCode,
-                    downloadUrl = apkDownloadUrl,
-                    releaseNotes = releaseNotes.ifBlank { "Performance updates and improvements." },
-                    apkSize = apkSize
+                    downloadUrl = remote.apkUrl,
+                    releaseNotes = remote.notes,
+                    apkSize = remote.apkSize,
                 )
             } else {
                 UpdateStatus.UpToDate(currentVersion, currentCode)
             }
-
-            _status.value = newStatus
-            newStatus
         } catch (e: Exception) {
-            val err = UpdateStatus.Error(e.localizedMessage ?: "Failed to check for updates")
-            _status.value = err
-            err
+            UpdateStatus.Error(e.localizedMessage ?: "Failed to check for updates")
         }
+        _status.value = result
+        result
+    }
+
+    internal data class RemoteVersion(val name: String, val code: Long, val apkUrl: String, val notes: String, val apkSize: Long)
+
+    /** Null when this folder has no release; throws when it could not be reached. */
+    private fun fetchRemoteVersion(folder: String): RemoteVersion? {
+        val request = Request.Builder().url("$folder/$VERSION_FILE").header("User-Agent", USER_AGENT).get().build()
+        return httpClient.newCall(request).execute().use { response ->
+            when {
+                response.isSuccessful -> parseRemoteVersion(response.body?.string().orEmpty(), folder)
+                response.code == 404 -> null
+                else -> throw IOException("HTTP ${response.code}")
+            }
+        }
+    }
+
+    internal fun parseRemoteVersion(json: String, folder: String): RemoteVersion? {
+        val o = runCatching { JSONObject(json) }.getOrNull() ?: return null
+        val code = o.optLong("versionCode", 0L)
+        if (code <= 0L) return null
+        return RemoteVersion(
+            name = o.optString("versionName", code.toString()),
+            code = code,
+            apkUrl = "$folder/$APK_FILE",
+            notes = o.optString("notes", "").trim(),
+            apkSize = o.optLong("apkSize", 0L),
+        )
     }
 
     suspend fun downloadUpdate(context: Context, downloadUrl: String): Result<File> = withContext(Dispatchers.IO) {
@@ -223,7 +184,7 @@ object AppUpdateManager {
 
             val request = Request.Builder()
                 .url(downloadUrl)
-                .header("User-Agent", "ShopLedger-POS-Android")
+                .header("User-Agent", USER_AGENT)
                 .get()
                 .build()
 
@@ -260,12 +221,83 @@ object AppUpdateManager {
                 }
             }
 
-            _status.value = UpdateStatus.ReadyToInstall(destinationFile)
-            Result.success(destinationFile)
+            when (val problem = checkDownloadedApk(context, destinationFile)) {
+                null -> {
+                    _status.value = UpdateStatus.ReadyToInstall(destinationFile)
+                    Result.success(destinationFile)
+                }
+                ApkProblem.OTHER_KEY -> {
+                    destinationFile.delete()
+                    _status.value = UpdateStatus.NeedsReinstall(downloadUrl)
+                    Result.failure(IllegalStateException("The update is signed with a different key"))
+                }
+                else -> {
+                    destinationFile.delete()
+                    _status.value = UpdateStatus.Error("Update rejected: $problem")
+                    Result.failure(IllegalStateException("Update rejected: $problem"))
+                }
+            }
         } catch (e: Exception) {
             val error = UpdateStatus.Error(e.localizedMessage ?: "Download failed")
             _status.value = error
             Result.failure(e)
+        }
+    }
+
+    internal enum class ApkProblem { UNREADABLE, OTHER_APP, OLDER_VERSION, OTHER_KEY }
+
+    /**
+     * Looks at a downloaded file before the installer is opened: it must be this app, not older, and signed with the same
+     * key. Android checks the key again itself; doing it here lets the app explain what to do instead of "App not installed".
+     */
+    internal fun checkDownloadedApk(context: Context, apk: File): ApkProblem? {
+        val pm = context.packageManager
+        val downloaded = readApk(pm, apk) ?: return ApkProblem.UNREADABLE
+        if (downloaded.packageName != context.packageName) return ApkProblem.OTHER_APP
+        if (PackageInfoCompat.getLongVersionCode(downloaded) < getCurrentVersionInfo(context).second) return ApkProblem.OLDER_VERSION
+        val installedKeys = signerDigests(pm.getPackageInfo(context.packageName, signatureFlag()))
+        val downloadedKeys = signerDigests(downloaded)
+        // Some phones do not report the key of a file. Then the installer's own check has to do.
+        if (installedKeys.isEmpty() || downloadedKeys.isEmpty()) return null
+        return if (installedKeys.any { it in downloadedKeys }) null else ApkProblem.OTHER_KEY
+    }
+
+    @Suppress("DEPRECATION")
+    private fun signatureFlag(): Int =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+
+    private fun readApk(pm: PackageManager, apk: File): PackageInfo? =
+        runCatching { pm.getPackageArchiveInfo(apk.path, signatureFlag()) }.getOrNull()
+
+    /** SHA-256 of every key the app is or was signed with (older keys count after a key rotation). */
+    @Suppress("DEPRECATION")
+    private fun signerDigests(info: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.signingInfo?.let { if (it.hasMultipleSigners()) it.apkContentsSigners else it.signingCertificateHistory }
+        } else {
+            info.signatures
+        }
+        return signatures.orEmpty().filterNotNull()
+            .map { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }
+            .toSet()
+    }
+
+    /**
+     * The once-a-day check behind the home screen's update card. Silent: without internet, or when there is nothing new,
+     * the owner sees nothing.
+     */
+    suspend fun checkOncePerDay(context: Context, now: Long = System.currentTimeMillis()) {
+        if (!BuildConfig.SELF_UPDATE || _status.value !is UpdateStatus.Idle) return
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val last = prefs.getLong(KEY_LAST_CHECK, 0L)
+        if (now - last in 0L until TimeUnit.DAYS.toMillis(1)) return
+        when (checkForUpdates(context)) {
+            is UpdateStatus.UpdateAvailable -> Unit // Not stored: the card should come back after the app is closed.
+            is UpdateStatus.Error -> resetStatus()
+            else -> {
+                prefs.edit().putLong(KEY_LAST_CHECK, now).apply()
+                resetStatus()
+            }
         }
     }
 
@@ -316,64 +348,5 @@ object AppUpdateManager {
 
     fun resetStatus() {
         _status.value = UpdateStatus.Idle
-    }
-
-    private fun fetchReleaseJson(url: String): JSONObject? {
-        return try {
-            val req = Request.Builder()
-                .url(url)
-                .header("Accept", "application/vnd.github.v3+json")
-                .header("User-Agent", "LPSHardware-Inventory-Android")
-                .get()
-                .build()
-
-            httpClient.newCall(req).execute().use { resp ->
-                if (resp.isSuccessful) {
-                    val body = resp.body?.string().orEmpty()
-                    if (body.isNotBlank()) JSONObject(body) else null
-                } else {
-                    null
-                }
-            }
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-    private fun fetchMatchingReleaseFromList(url: String): JSONObject? {
-        return try {
-            val req = Request.Builder()
-                .url(url)
-                .header("Accept", "application/vnd.github.v3+json")
-                .header("User-Agent", "LPSHardware-Inventory-Android")
-                .get()
-                .build()
-
-            httpClient.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return null
-                val body = resp.body?.string().orEmpty()
-                val array = JSONArray(body)
-                for (i in 0 until array.length()) {
-                    val rel = array.getJSONObject(i)
-                    val tag = rel.optString("tag_name", "")
-                    val name = rel.optString("name", "")
-                    val assets = rel.optJSONArray("assets") ?: JSONArray()
-                    val hasLpsApk = (0 until assets.length()).any { idx ->
-                        val aName = assets.getJSONObject(idx).optString("name", "")
-                        aName.contains("LPS", ignoreCase = true)
-                    }
-
-                    if (tag.startsWith("inventory", ignoreCase = true) ||
-                        name.contains("LPS", ignoreCase = true) ||
-                        hasLpsApk
-                    ) {
-                        return rel
-                    }
-                }
-                null
-            }
-        } catch (_: Exception) {
-            null
-        }
     }
 }

@@ -300,4 +300,25 @@ class BackupManagerTest {
         assertEquals(2L, itemCount())
         assertFalse(dbSibling(".restore-pending").exists())
     }
+
+    @Test
+    fun shopDetailsTravelInsideTheBackup_andLeaveTheLiveDatabaseClean() = runBlocking<Unit> {
+        addItem("a1", "Butt Hinge", 10_000L)
+        val withDetails = BackupManager(
+            context, AesTestCipher(), databaseProvider = ::open, dbName = dbName, clock = { clock },
+            shopDetails = { mapOf("seller_name" to "शर्मा 'Kirana'", "upi_id" to "sharma@ybl") },
+        )
+        val table = "SELECT COUNT(*) FROM sqlite_master WHERE name = 'backup_shop_details'"
+        val file = withDetails.exportShareableBackup()
+        assertEquals("only the copy gets the table", 0L, open().scalar(table))
+
+        file.inputStream().use { withDetails.stageRestoreFromShareable(it) }
+        assertEquals(PendingRestore.Outcome.Restored(emptyList()), simulateRestart())
+
+        val live = open().openHelper.writableDatabase
+        assertEquals(mapOf("seller_name" to "शर्मा 'Kirana'", "upi_id" to "sharma@ybl"), BackupShopDetails.readAndRemove(live))
+        assertEquals(0L, open().scalar(table))
+        // A backup from an older version has no such table.
+        assertEquals(emptyMap<String, String>(), BackupShopDetails.readAndRemove(live))
+    }
 }

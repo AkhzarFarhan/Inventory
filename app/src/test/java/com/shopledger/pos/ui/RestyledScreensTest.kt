@@ -164,11 +164,25 @@ class RestyledScreensTest {
         grandTotalPaise = 10_000L,
     )
 
+    /** Without both settings the keyboard covers Send, Print and Done (seen on Android 16); see FormDialog.kt. */
+    @Test fun receiptWindowMakesRoomForTheKeyboard() {
+        compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(false), onDismiss = {}) } }
+        compose.waitForIdle()
+        val window = org.robolectric.shadows.ShadowDialog.getLatestDialog().window!!.attributes
+        assertEquals(android.view.WindowManager.LayoutParams.MATCH_PARENT, window.height)
+        assertEquals(0.6f, window.dimAmount)
+        @Suppress("DEPRECATION")
+        assertEquals(
+            android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE,
+            window.softInputMode and android.view.WindowManager.LayoutParams.SOFT_INPUT_MASK_ADJUST,
+        )
+    }
+
     @Test fun receiptDialogShowsShareAndPrintButtons() {
         var closed = 0
         compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(false), onDismiss = { closed++ }) } }
-        compose.onNodeWithText("Share receipt picture on WhatsApp").assertExists()
-        compose.onNodeWithText("Print receipt (58 mm Bluetooth)").assertExists()
+        compose.onNodeWithText("Send receipt on WhatsApp").assertExists()
+        compose.onNodeWithText("Print").assertExists()
         compose.onNodeWithText("Hinge", substring = true).assertExists()
         click("Done")
         assertEquals(1, closed)
@@ -176,7 +190,7 @@ class RestyledScreensTest {
 
     @Test fun estimateDialogUsesEstimateWording() {
         compose.setContent { ShopLedgerTheme { ReceiptShareDialog(receipt = receipt(true), onDismiss = {}) } }
-        compose.onNodeWithText("Share estimate picture on WhatsApp").assertExists()
+        compose.onNodeWithText("Send estimate on WhatsApp").assertExists()
         compose.onNodeWithText("Estimate total").assertExists()
     }
 
@@ -201,7 +215,6 @@ class RestyledScreensTest {
         compose.onNodeWithText("Scan with camera").assertExists()
         compose.onNodeWithText("Pick a photo").assertExists()
         compose.onNodeWithText("Read text and fill Cart 1").assertExists()
-        compose.onNodeWithText("No AI file").assertExists()
     }
 
     // ---- Add / edit item ----

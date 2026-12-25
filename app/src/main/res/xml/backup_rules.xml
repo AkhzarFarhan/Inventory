@@ -3,4 +3,13 @@
      encrypted snapshots: their Keystore key never leaves the phone, so they cannot be read elsewhere and only use quota. -->
 <full-backup-content>
     <exclude domain="file" path="backups/" />
+    <!-- The Google account token is encrypted with a key that stays on the old phone. -->
+    <exclude domain="sharedpref" path="shopledger_auth_encrypted.xml" />
+    <!-- Safety copies and unfinished restores belong to this phone only. -->
+    <exclude domain="database" path="shop_ledger.db.restore-staged" />
+    <exclude domain="database" path="shop_ledger.db.restore-staged.go" />
+    <exclude domain="database" path="shop_ledger.db.restore-pending" />
+    <exclude domain="database" path="shop_ledger.db.pre-restore" />
+    <exclude domain="database" path="shop_ledger.db.pre-restore-wal" />
+    <exclude domain="database" path="shop_ledger.db.pre-restore-shm" />
 </full-backup-content>

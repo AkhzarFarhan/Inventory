@@ -1,5 +1,8 @@
 package com.shopledger.pos.ui.screens.sales
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.shopledger.pos.ui.theme.FormAlertDialog
 import com.shopledger.pos.ui.text.variantLabel
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +28,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -511,11 +513,11 @@ fun SaleHistoryScreen(
         var qtyText by remember(target.id) { mutableStateOf(java.math.BigDecimal.valueOf(remainingMilli, 3).stripTrailingZeros().toPlainString()) }
         val qtyMilli = qtyText.trim().toBigDecimalOrNull()?.let { bd -> runCatching { bd.movePointRight(3).longValueExact() }.getOrNull() }
         val qtyValid = qtyMilli != null && qtyMilli in 1L..remainingMilli
-        AlertDialog(
+        FormAlertDialog(
             onDismissRequest = { saleToReturnConfirm = null },
             title = { Text(stringResource(R.string.bills_return_title)) },
             text = {
-                Column {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     Text(
                         stringResource(
                             R.string.bills_return_message,

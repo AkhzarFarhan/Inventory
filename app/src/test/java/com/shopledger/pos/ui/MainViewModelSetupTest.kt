@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.shopledger.pos.core.nlp.ShopVertical
 import com.shopledger.pos.core.sync.SyncManager
 import com.shopledger.pos.data.local.LpsDatabase
 import com.shopledger.pos.data.repository.LpsRepository
@@ -77,6 +78,18 @@ class MainViewModelSetupTest {
         SyncManager.saveSetupCompleted(context, true)
         newViewModel()
         awaitUntil("starter catalog") { itemCount() > 0 }
+    }
+
+    @Test
+    fun practiceItemsMatchTheShopTypeAndGoAwayTogether() {
+        SyncManager.init(context)
+        val vm = newViewModel()
+        vm.finishSetup(true, ShopVertical.KIRANA) { SyncManager.saveSetupCompleted(context, true) }
+        awaitUntil("setup completed") { SyncManager.isSetupCompleted() && !vm.setupSaving.value }
+        assertEquals(1L, db.scalar("SELECT COUNT(*) FROM inventory_items WHERE displayName = 'Wheat Flour (Atta)' AND isDeleted = 0"))
+        assertEquals(0L, db.scalar("SELECT COUNT(*) FROM inventory_items WHERE displayName LIKE '%Hinge%'"))
+        vm.removeSampleItems()
+        awaitUntil("samples removed") { db.scalar("SELECT COUNT(*) FROM inventory_items WHERE isDeleted = 0") == 0L }
     }
 
     @Test

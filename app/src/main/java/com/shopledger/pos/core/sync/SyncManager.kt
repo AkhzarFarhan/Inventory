@@ -57,7 +57,12 @@ object SyncManager {
         KEY_DEVICE_SHORT_CODE,
     )
     private const val WORK_NAME = "shopledger_firestore_delta_sync"
-    private const val CLOUD_SYNC_ENABLED = false
+
+    /**
+     * Cloud sync is not built yet. While this is false nothing is uploaded, and no screen may offer sign-in or say that
+     * data is in the cloud: shopkeepers would stop taking backups.
+     */
+    const val CLOUD_SYNC_ENABLED = false
 
     // Built-in Firebase web client config from google-services.json
     private const val BUILTIN_PROJECT_ID = "ubiverse-app"
@@ -281,6 +286,41 @@ object SyncManager {
     fun getDeviceShortCode(context: Context): String =
         prefs(context).getString(KEY_DEVICE_SHORT_CODE, "")?.trim().orEmpty()
 
+    /** Shop details that travel inside a backup file. The owner PIN is left out: a 4-digit PIN can be guessed from its hash. */
+    private val BACKUP_TEXT_KEYS = listOf(
+        KEY_SELLER_NAME, KEY_SELLER_WHATSAPP, KEY_VERTICAL, KEY_CIPHER_MODE, KEY_CIPHER_WORD_10,
+        KEY_CUSTOM_DIGIT_MAP, KEY_UPI_ID, KEY_GSTIN,
+    )
+
+    /** The shop details to store with a backup; only the ones the owner actually saved. */
+    fun exportShopDetails(context: Context): Map<String, String> {
+        val p = prefs(context)
+        return buildMap {
+            BACKUP_TEXT_KEYS.forEach { key -> p.getString(key, null)?.takeIf { it.isNotBlank() }?.let { put(key, it) } }
+            if (p.contains(KEY_GST_ENABLED)) put(KEY_GST_ENABLED, p.getBoolean(KEY_GST_ENABLED, false).toString())
+        }
+    }
+
+    /**
+     * Applies shop details from a restored backup. Anything already saved on this phone wins, so restoring last night's
+     * copy never undoes a later change; on a new phone everything is filled in. Unknown keys are ignored.
+     */
+    fun applyRestoredShopDetails(context: Context, details: Map<String, String>) {
+        val p = prefs(context)
+        val edit = p.edit()
+        // The cost code is one setting in three keys: restore all of them or none.
+        val hasCostCode = listOf(KEY_CIPHER_MODE, KEY_CIPHER_WORD_10, KEY_CUSTOM_DIGIT_MAP).any { p.contains(it) }
+        BACKUP_TEXT_KEYS.forEach { key ->
+            val value = details[key]?.takeIf { it.isNotBlank() } ?: return@forEach
+            val isCostCode = key == KEY_CIPHER_MODE || key == KEY_CIPHER_WORD_10 || key == KEY_CUSTOM_DIGIT_MAP
+            val alreadySaved = if (isCostCode) hasCostCode else p.getString(key, null).orEmpty().isNotBlank()
+            if (!alreadySaved) edit.putString(key, value)
+        }
+        details[KEY_GST_ENABLED]?.let { if (!p.contains(KEY_GST_ENABLED)) edit.putBoolean(KEY_GST_ENABLED, it.toBoolean()) }
+        edit.commit()
+        init(context)
+    }
+
     fun getConfig(context: Context): CloudSyncConfig {
         val p = prefs(context)
         val signedInUser = GoogleAuthManager.currentUser.value
@@ -324,7 +364,8 @@ object SyncManager {
      */
     fun scheduleDeltaSync(context: Context) {
         if (!CLOUD_SYNC_ENABLED) {
-            WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME)
+            // Called after every sale. Clearing old work must never bother the shopkeeper while sync is switched off.
+            runCatching { WorkManager.getInstance(context.applicationContext).cancelUniqueWork(WORK_NAME) }
             _lastSyncMessage.value = "Cloud sync coming soon"
             return
         }

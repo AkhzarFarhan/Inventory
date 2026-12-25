@@ -166,7 +166,7 @@ object ReceiptShareManager {
             canvas.drawRoundRect(cardRect, 24f, 24f, cardPaint)
             canvas.drawRoundRect(cardRect, 24f, 24f, borderPaint)
 
-            val bannerColor = if (receipt.isEstimate) Color.parseColor("#3634A3") else Color.parseColor("#007AFF")
+            val bannerColor = if (receipt.isEstimate) Color.parseColor("#3634A3") else Color.parseColor("#1A7F4B")
             val bannerRect = RectF(24f, 24f, (width - 24).toFloat(), 118f)
             val bannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = bannerColor
@@ -182,7 +182,7 @@ object ReceiptShareManager {
                 textAlign = Paint.Align.CENTER
             }
             val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#E5F1FF")
+                color = Color.parseColor("#DDF6E7")
                 textSize = 18f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
@@ -348,7 +348,7 @@ object ReceiptShareManager {
             y += 24f
             val totalBoxRect = RectF(48f, y, (width - 48).toFloat(), y + 68f)
             val totalBoxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#E5F1FF")
+                color = Color.parseColor("#DDF6E7")
                 style = Paint.Style.FILL
             }
             canvas.drawRoundRect(totalBoxRect, 14f, 14f, totalBoxPaint)
@@ -561,7 +561,7 @@ object ReceiptShareManager {
 
             val bannerRect = RectF(24f, 24f, (width - 24).toFloat(), 118f)
             val bannerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#007AFF")
+                color = Color.parseColor("#1A7F4B")
                 style = Paint.Style.FILL
             }
             canvas.drawRoundRect(bannerRect, 24f, 24f, bannerPaint)
@@ -574,7 +574,7 @@ object ReceiptShareManager {
                 textAlign = Paint.Align.CENTER
             }
             val subTitlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.parseColor("#E5F1FF")
+                color = Color.parseColor("#DDF6E7")
                 textSize = 18f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 textAlign = Paint.Align.CENTER
